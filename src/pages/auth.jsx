@@ -57,6 +57,7 @@ export function Welcome() {
         <Button onClick={() => navigate('/register')}>Get Started</Button>
         <Button variant="secondary" onClick={() => navigate('/login')}>I already have an account</Button>
         <p className="muted small">Recommendations are guidance, not a final decision.</p>
+        <p className="muted small"><Link to="/privacy">Privacy Policy</Link> · <Link to="/terms">Terms of Service</Link></p>
       </main>
     </div>
   );

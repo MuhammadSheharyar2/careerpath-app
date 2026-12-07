@@ -7,6 +7,7 @@ import { Recommendations, CareerDetails, Compare } from './pages/careers';
 import { Universities, UniversityDetails, Saved } from './pages/universities';
 import { Profile, Settings } from './pages/account';
 import { AdminOverview, AdminUsers, AdminUniversities } from './pages/admin';
+import { Privacy, Terms } from './pages/legal';
 
 // Only for signed-out visitors
 function PublicOnly({ children }) {
@@ -56,6 +57,8 @@ export default function App() {
       <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
       <Route path="/register" element={<PublicOnly><Register /></PublicOnly>} />
       <Route path="/choose-role" element={<NeedsRole />} />
+      <Route path="/privacy" element={<Privacy />} />
+      <Route path="/terms" element={<Terms />} />
 
       <Route path="/home" element={<Private><Home /></Private>} />
       <Route path="/academic" element={<Private roles={USER}><AcademicRecord /></Private>} />
