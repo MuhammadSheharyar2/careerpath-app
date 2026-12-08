@@ -126,16 +126,22 @@ export function admissionFor(career, universities, studentPercent) {
   if (studentPercent === null || studentPercent === undefined) return { status: 'unknown', offering: offering.length, eligible: [], close: [], minNeeded };
   const eligible = offering.filter((u) => studentPercent >= Number(u.min_merit)).sort((x, y) => y.min_merit - x.min_merit);
   const close = offering.filter((u) => studentPercent < Number(u.min_merit) && studentPercent >= Number(u.min_merit) - 5);
-  return { status: eligible.length ? 'yes' : close.length ? 'close' : 'no', offering: offering.length, eligible, close, minNeeded };
+  // How comfortably the marks clear the merit of the universities that accept them (0-1)
+  const share = eligible.length / offering.length;
+  const margin = eligible.length
+    ? eligible.reduce((s, u) => s + (studentPercent - Number(u.min_merit)), 0) / eligible.length
+    : 0;
+  const strength = eligible.length ? 0.5 * share + 0.5 * Math.min(1, margin / 20) : 0;
+  return { status: eligible.length ? 'yes' : close.length ? 'close' : 'no', offering: offering.length, eligible, close, minNeeded, strength, studentPercent };
 }
 
 export function admissionText(c) {
   const a = c.admission;
   if (!a || a.status === 'none') return null;
-  if (!c.streamOk) return `Not possible: needs ${c.requiredText}.`;
-  if (a.status === 'yes') return `Admission possible at ${a.eligible.length} of ${a.offering} universities (e.g. ${a.eligible.slice(0, 3).map((u) => u.short_name).join(', ')}).`;
-  if (a.status === 'close') return `Close: ${a.close.length} universities need only a little more than your marks (lowest merit ${a.minNeeded}%).`;
-  if (a.status === 'no') return `Admission unlikely: needs at least ${a.minNeeded}% merit.`;
+  if (!c.streamOk) return `You cannot get admission in ${c.program}: it needs ${c.requiredText}.`;
+  if (a.status === 'yes') return `You can get admission in ${c.program}: ${a.eligible.length} of ${a.offering} universities accept your marks (e.g. ${a.eligible.slice(0, 3).map((u) => u.short_name).join(', ')}).`;
+  if (a.status === 'close') return `You may get admission in ${c.program} at ${a.close.length} ${a.close.length === 1 ? 'university' : 'universities'} if your merit improves a little (from ${a.minNeeded}%; you have ${a.studentPercent}%).`;
+  if (a.status === 'no') return `Admission in ${c.program} is unlikely: it needs at least ${a.minNeeded}% merit (you have ${a.studentPercent}%).`;
   return null;
 }
 
@@ -169,9 +175,13 @@ export function computeRecommendations({ academic, assessment, parent, careers, 
 
       const keySubjects = subjects.filter((s) => c.key_subjects.includes(s.name));
       const weights = SUBJECT_WEIGHTS[c.slug] || {};
-      const weightSum = keySubjects.reduce((sum, s) => sum + (weights[s.name] ?? 1), 0);
-      const subjectAvg = keySubjects.length
-        ? keySubjects.reduce((sum, s) => sum + (num(s.obtained) / num(s.total)) * 100 * (weights[s.name] ?? 1), 0) / weightSum
+      // Every key subject counts with its own weight; a key subject without marks counts at the overall %
+      const subjectAvg = keySubjects.length || overall !== null
+        ? c.key_subjects.reduce((sum, name) => {
+          const s = keySubjects.find((k) => k.name === name);
+          const pct = s ? (num(s.obtained) / num(s.total)) * 100 : (overall ?? 50);
+          return sum + pct * (weights[name] ?? 1 / c.key_subjects.length);
+        }, 0) / c.key_subjects.reduce((sum, name) => sum + (weights[name] ?? 1 / c.key_subjects.length), 0)
         : null;
       const academicScore = streamOk ? (subjectAvg ?? overall ?? 50) : 0;
 
@@ -182,7 +192,8 @@ export function computeRecommendations({ academic, assessment, parent, careers, 
 
       const admission = admissionFor(c, universities, overall);
       const admissionScore = !streamOk ? 0
-        : { yes: 100, close: 50, no: 0, unknown: 50, none: 30 }[admission.status];
+        : admission.status === 'yes' ? 70 + 30 * admission.strength
+          : { close: 40, no: 0, unknown: 50, none: 30 }[admission.status];
 
       const parentLikes = parentFields.includes(c.field);
       const parentScore = parentFields.length ? (parentLikes ? 100 : 0) : 50;
@@ -200,9 +211,8 @@ export function computeRecommendations({ academic, assessment, parent, careers, 
       const adm = admissionText(item);
       if (adm) reasons.push(adm);
       if (streamOk) {
-        reasons.push(keySubjects.length
-          ? `Your ${keySubjects.map((s) => s.name).join(' & ')} marks average ${Math.round(academicScore)}%.`
-          : `Your overall marks are ${Math.round(academicScore)}%.`);
+        const missing = c.key_subjects.filter((n) => !keySubjects.some((k) => k.name === n));
+        reasons.push(`Your score in its key subjects (${c.key_subjects.join(' & ')}) is ${Math.round(academicScore)}%${missing.length && overall !== null ? ` (no marks entered for ${missing.join(' & ')}, so your overall ${overall}% was used)` : ''}.`);
       }
       reasons.push(`${hits} of ${fieldAnswers.length} assessment answers showed interest in ${FIELDS[c.field]}.`);
       if (specHits) reasons.push(`You picked ${c.name} in ${specHits === 1 ? 'a specialisation question' : specHits + ' specialisation questions'}.`);
@@ -211,7 +221,14 @@ export function computeRecommendations({ academic, assessment, parent, careers, 
       if (cvScore >= 5) reasons.push('Your CV shows skills and activities related to this field.');
       return { ...item, reasons };
     })
-    .sort((a, b) => b.exact - a.exact || b.admissionScore - a.admissionScore || b.academicScore - a.academicScore);
+    .sort((a, b) => b.exact - a.exact || b.admissionScore - a.admissionScore || b.academicScore - a.academicScore)
+    // Ranked list: keep at least 4 points between neighbours so no two careers look tied
+    .reduce((list, r) => {
+      const prev = list.length ? list[list.length - 1].match : Infinity;
+      const match = Math.max(1, Math.min(r.match, prev - 4));
+      list.push({ ...r, match, level: r.streamOk ? levelFor(match) : r.level });
+      return list;
+    }, []);
 }
 
 /**

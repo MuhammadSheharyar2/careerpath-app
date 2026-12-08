@@ -90,7 +90,7 @@ function BestFieldCard({ best, canChoose, onChoose }) {
       </div>
       <AdmissionLine c={best.career} />
       {best.skipped && (
-        <p className="small">{best.skipped.name} is your top interest in this field, but {admissionText(best.skipped)?.toLowerCase().replace(/.$/, '')}. {best.career.name} is recommended because you can get admission there.</p>
+        <p className="small">{best.skipped.name} is your top interest in this field, but {(admissionText(best.skipped) || '').replace(/^./, (ch) => ch.toLowerCase()).replace(/\.$/, '')}. {best.career.name} is recommended because you can get admission there.</p>
       )}
       {best.runnerUp && (
         <p className="muted small">Ahead of {best.runnerUp.label} ({best.runnerUp.career.match}%){best.reasons.length ? ` because ${best.reasons.join(', ')}.` : '.'}</p>
@@ -122,7 +122,7 @@ export function Recommendations() {
       )}
       <BestFieldCard best={bestField(recs, data.assessment?.answers)} canChoose={profile.role === 'student'} onChoose={async (field) => { await saveAssessment(studentId, { ...data.assessment.answers, tiebreak: field }, true); reload(); }} />
       <h3>Top careers for you</h3>
-      {list.map((c, i) => <CareerCard key={c.slug} c={c} shown={shownMatch(list, i)} onClick={() => navigate(`/careers/${c.slug}`)} />)}
+      {list.map((c, i) => <CareerCard key={c.slug} c={c} onClick={() => navigate(`/careers/${c.slug}`)} />)}
       {recs.length > 3 && <Button variant="secondary" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show top 3 only' : `Show all ${recs.length} careers`}</Button>}
       <p className="muted small center-text">These are suggestions to guide you; the final choice is yours.</p>
     </>
