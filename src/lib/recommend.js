@@ -11,6 +11,13 @@ export const DEFAULT_SUBJECTS = ['English', 'Urdu', 'Islamiyat', 'Pakistan Studi
 
 // Words that identify each subject on a scanned DMC (used by the free OCR fallback)
 export const SUBJECT_ALIASES = {
+  // longer names first, so "Business Mathematics" is not read as "Mathematics"
+  'Business Mathematics': ['business math'],
+  'General Science': ['general science'],
+  'Tarjuma-tul-Quran': ['tarjuma', 'quran'],
+  Economics: ['economics'],
+  Civics: ['civics'],
+  Accounting: ['accounting', 'accounts'],
   English: ['english'],
   Urdu: ['urdu'],
   Islamiyat: ['islamiyat', 'islamiat', 'islamic'],

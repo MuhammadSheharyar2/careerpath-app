@@ -1,5 +1,5 @@
 // Home, Academic Record, Assessment, Parent Questionnaire, Confirmation (Figma 04–07, 16, 18)
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { readDmc } from '../lib/scan';
@@ -128,16 +128,83 @@ const toNum = (v) => (v === '' || v === null || v === undefined ? null : Number(
 
 const LEVELS = { matric: 'Matric (SSC)', inter: 'Intermediate (HSSC)' };
 // Common extra subjects offered as one-tap suggestions
-const EXTRA_SUBJECTS = ['Tarjuma-tul-Quran', 'Statistics', 'Economics', 'Accounting', 'Business Mathematics', 'Principles of Commerce', 'Computer Studies', 'Geography', 'Psychology', 'Pashto'];
+const EXTRA_SUBJECTS = ['Statistics', 'Economics', 'Accounting', 'Business Mathematics', 'Principles of Commerce', 'Geography', 'Psychology', 'Pashto'];
+
+// ---- Groups: picking one loads its compulsory + group subjects and the 1100 total ----
+const C = (name, total) => ({ name, total, kind: 'compulsory' });
+const G = (name, total) => ({ name, total, kind: 'group' });
+const MATRIC_COMPULSORY = [C('English', 150), C('Urdu', 150), C('Islamiyat', 100), C('Pakistan Studies', 100), C('Mathematics', 150), C('Tarjuma-tul-Quran', 50)]; // 700
+const INTER_COMPULSORY = [C('English', 200), C('Urdu', 200), C('Islamiyat', 50), C('Pakistan Studies', 50)]; // 500
+const GROUPS = {
+  matric: [
+    { key: 'biology', label: 'Science (Biology)', subjects: [...MATRIC_COMPULSORY, G('Physics', 150), G('Chemistry', 150), G('Biology', 100)] },
+    { key: 'computer', label: 'Science (Computer Science)', subjects: [...MATRIC_COMPULSORY, G('Physics', 150), G('Chemistry', 150), G('Computer Science', 100)] },
+    { key: 'arts', label: 'Arts / Business', subjects: [...MATRIC_COMPULSORY, G('General Science', 150), G('Economics', 150), G('Civics', 100)] },
+  ],
+  inter: [
+    { key: 'premedical', label: 'Pre-Medical', subjects: [...INTER_COMPULSORY, G('Physics', 200), G('Chemistry', 200), G('Biology', 200)] },
+    { key: 'preengineering', label: 'Pre-Engineering', subjects: [...INTER_COMPULSORY, G('Mathematics', 200), G('Physics', 200), G('Chemistry', 200)] },
+    { key: 'ics', label: 'ICS (Computer Science)', subjects: [...INTER_COMPULSORY, G('Mathematics', 200), G('Physics', 200), G('Computer Science', 200)] },
+    { key: 'icom', label: 'I.Com (Business)', subjects: [...INTER_COMPULSORY, G('Accounting', 200), G('Economics', 200), G('Business Mathematics', 200)] },
+  ],
+};
+const groupOf = (level, key) => GROUPS[level].find((g) => g.key === key);
+
+// Work out the group from subject names (for saved records and scanned DMCs)
+const inferGroup = (level, names) => {
+  const has = (n) => names.includes(n);
+  if (level === 'matric') return has('Biology') ? 'biology' : has('Computer Science') ? 'computer' : has('Economics') || has('General Science') || has('Civics') ? 'arts' : null;
+  if (has('Biology')) return 'premedical';
+  if (has('Accounting') || has('Business Mathematics')) return 'icom';
+  if (has('Computer Science')) return 'ics';
+  if (has('Mathematics') && (has('Physics') || has('Chemistry'))) return 'preengineering';
+  return null;
+};
+
+// Rows for a group: its subjects (keeping marks already typed) + any extra subjects with marks
+const rowsForGroup = (level, key, oldRows = []) => {
+  const g = groupOf(level, key);
+  const rows = g.subjects.map((s) => {
+    const old = oldRows.find((o) => o.name === s.name);
+    return { name: s.name, kind: s.kind, obtained: old?.obtained ?? '', total: String(s.total) };
+  });
+  // Subjects of the other groups (e.g. Biology when Computer Science is chosen) are dropped
+  const otherGroupSubjects = new Set(GROUPS[level].flatMap((x) => x.subjects.map((s) => s.name)));
+  const extras = oldRows.filter((o) => o.obtained !== '' && !rows.some((r) => r.name === o.name) && !otherGroupSubjects.has(o.name))
+    .map((o) => ({ ...o, kind: 'extra' }));
+  return [...rows, ...extras];
+};
+// The group a subject belongs to at this level, if it is not part of the chosen group
+const otherGroupFor = (level, key, name) => GROUPS[level].find((g) => g.key !== key
+  && g.subjects.some((s) => s.kind === 'group' && s.name.toLowerCase() === name.toLowerCase())
+  && !(groupOf(level, key)?.subjects || []).some((s) => s.name.toLowerCase() === name.toLowerCase()));
 
 // The subject rows for one level, filled with any saved marks
-const subjectRows = (saved, level) => {
-  const mine = saved.filter((s) => (s.level || 'matric') === level);
+const levelForm = (saved, level) => {
+  const mine = saved.filter((s) => (s.level || 'matric') === level)
+    .map((s) => ({ name: s.name, obtained: toForm(s.obtained), total: toForm(s.total) }));
+  const group = inferGroup(level, mine.map((s) => s.name));
+  if (group) return { group, subjects: rowsForGroup(level, group, mine) };
   const names = [...new Set([...DEFAULT_SUBJECTS, ...mine.map((s) => s.name)])];
-  return names.map((name) => {
-    const s = mine.find((x) => x.name === name);
-    return { name, obtained: toForm(s?.obtained), total: toForm(s?.total ?? 100) };
-  });
+  return {
+    group: null,
+    subjects: names.map((name) => mine.find((x) => x.name === name) || { name, obtained: '', total: '100' }),
+  };
+};
+
+// Totals for one level. With a group the total is fixed by the group (e.g. 1100) straight away.
+const levelTotals = (lv) => {
+  if (!lv.group) {
+    const s = sumSubjects(lv.subjects);
+    return s ? { ...s, filledAny: true } : null;
+  }
+  const rows = lv.subjects.filter((s) => s.kind !== 'extra' || s.obtained !== '');
+  return {
+    obtained: rows.reduce((a, s) => a + (Number(s.obtained) || 0), 0),
+    total: rows.reduce((a, s) => a + Number(s.total || 0), 0),
+    count: rows.filter((s) => s.obtained !== '').length,
+    filledAny: rows.some((s) => s.obtained !== ''),
+  };
 };
 
 // Adds up the subjects that have marks; null when no subject is filled
@@ -170,8 +237,8 @@ export function AcademicRecord() {
     const r = data || {};
     const saved = r.subjects || [];
     setForm({
-      matric: { obtained: toForm(r.matric_obtained), total: toForm(r.matric_total ?? 1100), subjects: subjectRows(saved, 'matric') },
-      inter: { obtained: toForm(r.inter_obtained), total: toForm(r.inter_total ?? 1100), subjects: subjectRows(saved, 'inter') },
+      matric: { obtained: toForm(r.matric_obtained), total: toForm(r.matric_total ?? 1100), ...levelForm(saved, 'matric') },
+      inter: { obtained: toForm(r.inter_obtained), total: toForm(r.inter_total ?? 1100), ...levelForm(saved, 'inter') },
     });
     if (r.inter_obtained !== null && r.inter_obtained !== undefined) setTab('inter');
   }, [loading, error, data]);
@@ -182,9 +249,10 @@ export function AcademicRecord() {
 
   const digits = (v) => String(v).replace(/[^0-9]/g, '');
   const cur = form[tab];
-  const sum = sumSubjects(cur.subjects);
-  const shownObtained = sum ? String(sum.obtained) : cur.obtained;
+  const sum = levelTotals(cur);
+  const shownObtained = sum?.filledAny ? String(sum.obtained) : cur.group ? '' : cur.obtained;
   const shownTotal = sum ? String(sum.total) : cur.total;
+  const chooseGroup = (key) => setForm((f) => ({ ...f, [tab]: { ...f[tab], group: key, subjects: rowsForGroup(tab, key, f[tab].subjects) } }));
   const pctNow = percent(shownObtained, shownTotal);
   const bad = (o, t) => o !== '' && t !== '' && Number(o) > Number(t);
 
@@ -197,13 +265,15 @@ export function AcademicRecord() {
     e.preventDefault();
     const name = newSub.name.trim().replace(/\s+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
     if (!name) { setAddMsg({ ok: false, text: 'Type the subject name first.' }); return; }
+    const other = cur.group && otherGroupFor(tab, cur.group, name);
+    if (other) { setAddMsg({ ok: false, text: `${name} belongs to the ${other.label} group. If that is your group, choose it above instead.` }); return; }
     if (newSub.total === '' || Number(newSub.total) <= 0) { setAddMsg({ ok: false, text: 'Enter the total marks for this subject (e.g. 100).' }); return; }
     if (newSub.obtained !== '' && Number(newSub.obtained) > Number(newSub.total)) { setAddMsg({ ok: false, text: 'Obtained marks cannot be more than total marks.' }); return; }
     const existing = cur.subjects.findIndex((s) => s.name.toLowerCase() === name.toLowerCase());
     setForm((f) => {
       const rows = f[tab].subjects.map((s) => ({ ...s }));
-      if (existing >= 0) rows[existing] = { ...rows[existing], obtained: newSub.obtained || rows[existing].obtained, total: newSub.total };
-      else rows.push({ name, obtained: newSub.obtained, total: newSub.total });
+      if (existing >= 0) rows[existing] = { ...rows[existing], obtained: newSub.obtained || rows[existing].obtained, total: rows[existing].kind && rows[existing].kind !== 'extra' ? rows[existing].total : newSub.total };
+      else rows.push({ name, obtained: newSub.obtained, total: newSub.total, kind: 'extra' });
       return { ...f, [tab]: { ...f[tab], subjects: rows } };
     });
     let text = `${name} added to ${LEVELS[tab]}.`;
@@ -233,13 +303,17 @@ export function AcademicRecord() {
       }
       const level = r.level === 'matric' || r.level === 'inter' ? r.level : tab;
       setForm((f) => {
-        const rows = f[level].subjects.map((s) => ({ ...s }));
+        let base = f[level];
+        // No group chosen yet? Work it out from the scanned subjects (e.g. Biology -> Pre-Medical)
+        const guessed = !base.group && inferGroup(level, r.subjects.map((s) => s.name));
+        if (guessed) base = { ...base, group: guessed, subjects: rowsForGroup(level, guessed, base.subjects) };
+        const rows = base.subjects.map((s) => ({ ...s }));
         for (const sub of r.subjects) {
           const row = rows.find((s) => s.name.toLowerCase() === sub.name.toLowerCase());
-          if (row) { row.obtained = String(sub.obtained); row.total = String(sub.total); }
-          else rows.push({ name: sub.name, obtained: String(sub.obtained), total: String(sub.total) });
+          if (row) { row.obtained = String(sub.obtained); if (!row.kind || row.kind === 'extra') row.total = String(sub.total); }
+          else rows.push({ name: sub.name, obtained: String(sub.obtained), total: String(sub.total), kind: base.group ? 'extra' : undefined });
         }
-        const next = { ...f[level], subjects: rows };
+        const next = { ...base, subjects: rows };
         if (r.total_obtained !== null) next.obtained = String(r.total_obtained);
         if (r.total_max !== null) next.total = String(r.total_max);
         return { ...f, [level]: next };
@@ -258,12 +332,24 @@ export function AcademicRecord() {
   };
 
   const levelResult = (lv) => {
-    const s = sumSubjects(form[lv].subjects);
-    return s ? { obtained: s.obtained, total: s.total } : { obtained: toNum(form[lv].obtained), total: toNum(form[lv].total) };
+    const s = levelTotals(form[lv]);
+    if (s?.filledAny) return { obtained: s.obtained, total: s.total };
+    return { obtained: form[lv].group ? null : toNum(form[lv].obtained), total: s ? s.total : toNum(form[lv].total) };
   };
 
   const save = async () => {
     setSaveError('');
+    // With a group, every compulsory and group subject needs marks
+    for (const lv of ['matric', 'inter']) {
+      const L = form[lv];
+      if (!L.group || !levelTotals(L)?.filledAny) continue;
+      const missing = L.subjects.filter((s) => s.kind !== 'extra' && s.obtained === '').map((s) => s.name);
+      if (missing.length) {
+        setTab(lv);
+        setSaveError(`Enter marks for all ${LEVELS[lv]} subjects. Missing: ${missing.join(', ')}.`);
+        return;
+      }
+    }
     const problems = [];
     for (const lv of ['matric', 'inter']) {
       const res = levelResult(lv);
@@ -338,18 +424,29 @@ export function AcademicRecord() {
         {Object.entries(LEVELS).map(([k, l]) => <Chip key={k} selected={tab === k} onClick={() => setTab(k)}>{l}</Chip>)}
       </div>
       <div className="card">
-        <h2>{tab === 'matric' ? 'Matric' : 'Intermediate'} — total marks</h2>
+        <h2>{tab === 'matric' ? 'Matric' : 'Intermediate'} — your group</h2>
+        <div className="row-wrap">
+          {GROUPS[tab].map((g) => (
+            <Chip key={g.key} selected={cur.group === g.key} onClick={() => !readOnly && chooseGroup(g.key)}>{g.label}</Chip>
+          ))}
+        </div>
+        <p className="muted small">
+          {cur.group
+            ? `${groupOf(tab, cur.group).label}: compulsory and group subjects are listed below and the total is set to ${shownTotal}.`
+            : 'Choose your group to load your subjects and total marks automatically.'}
+        </p>
+        <h3>Total marks</h3>
         <div className="two-col">
           <Field label="Obtained marks" error={bad(shownObtained, shownTotal) ? 'More than total' : ''}>
-            <input inputMode="numeric" value={shownObtained} onChange={(e) => setLevel('obtained', e.target.value)} placeholder="e.g. 850" disabled={readOnly} readOnly={Boolean(sum)} />
+            <input inputMode="numeric" value={shownObtained} onChange={(e) => setLevel('obtained', e.target.value)} placeholder={cur.group ? 'From subjects' : 'e.g. 850'} disabled={readOnly} readOnly={Boolean(sum) || Boolean(cur.group)} />
           </Field>
           <Field label="Total marks">
-            <input inputMode="numeric" value={shownTotal} onChange={(e) => setLevel('total', e.target.value)} placeholder="1100" disabled={readOnly} readOnly={Boolean(sum)} />
+            <input inputMode="numeric" value={shownTotal} onChange={(e) => setLevel('total', e.target.value)} placeholder="1100" disabled={readOnly} readOnly={Boolean(sum) || Boolean(cur.group)} />
           </Field>
         </div>
-        <div className="row"><Progress value={pctNow || 0} /><b className="match">{pctNow !== null ? `${pctNow}%` : '—'}</b></div>
+        <div className="row"><Progress value={sum?.filledAny ? (pctNow || 0) : 0} /><b className="match">{sum?.filledAny && pctNow !== null ? `${pctNow}%` : '—'}</b></div>
         <p className="muted small">
-          {sum ? `✓ Added up automatically from ${sum.count} subject${sum.count === 1 ? '' : 's'} below.` : 'Fill in the subjects below and the totals are added up automatically, or type the totals here.'}
+          {sum?.filledAny ? `✓ Obtained marks added up automatically from ${sum.count} subject${sum.count === 1 ? '' : 's'} below.` : 'Enter each subject’s marks below; the obtained total is added up automatically.'}
         </p>
       </div>
 
@@ -359,11 +456,18 @@ export function AcademicRecord() {
           <thead><tr><th>Subject</th><th style={{ textAlign: 'center' }}>Obtained</th><th style={{ textAlign: 'center' }}>Total</th></tr></thead>
           <tbody>
             {cur.subjects.map((s, i) => (
-              <tr key={s.name}>
-                <td style={{ paddingTop: 14 }}>{s.name}</td>
-                <td style={{ textAlign: 'center' }}><input className={bad(s.obtained, s.total) ? 'bad' : ''} inputMode="numeric" value={s.obtained} onChange={(e) => setSubject(i, 'obtained', e.target.value)} placeholder="—" disabled={readOnly} aria-label={`${s.name} obtained`} /></td>
-                <td style={{ textAlign: 'center' }}><input inputMode="numeric" value={s.total} onChange={(e) => setSubject(i, 'total', e.target.value)} disabled={readOnly} aria-label={`${s.name} total`} /></td>
-              </tr>
+              <Fragment key={s.name}>
+                {cur.group && s.kind !== cur.subjects[i - 1]?.kind && (
+                  <tr><td colSpan={3} className="label-caps" style={{ paddingTop: 14 }}>
+                    {{ compulsory: 'Compulsory subjects', group: 'Group subjects', extra: 'Extra subjects' }[s.kind]}
+                  </td></tr>
+                )}
+                <tr>
+                  <td style={{ paddingTop: 14 }}>{s.name}</td>
+                  <td style={{ textAlign: 'center' }}><input className={bad(s.obtained, s.total) ? 'bad' : ''} inputMode="numeric" value={s.obtained} onChange={(e) => setSubject(i, 'obtained', e.target.value)} placeholder="—" disabled={readOnly} aria-label={`${s.name} obtained`} /></td>
+                  <td style={{ textAlign: 'center' }}><input inputMode="numeric" value={s.total} onChange={(e) => setSubject(i, 'total', e.target.value)} disabled={readOnly} readOnly={Boolean(cur.group) && s.kind !== 'extra'} aria-label={`${s.name} total`} /></td>
+                </tr>
+              </Fragment>
             ))}
             {sum && (
               <tr>
