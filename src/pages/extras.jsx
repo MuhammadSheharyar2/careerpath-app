@@ -89,7 +89,7 @@ export function CvProfile() {
   const onFile = async (file) => {
     setScan({ busy: true, text: 'Reading your CV…' }); setMsg(null);
     try {
-      const r = await scanDocument('cv', file, (p) => setScan({ busy: true, progress: p, text: `Reading text… ${p}%` }));
+      const r = await scanDocument('cv', file, (p, label) => setScan({ busy: true, progress: p, text: label || `Reading… ${p}%` }));
       if (!r.is_cv) { setScan({ ok: false, text: "This doesn't look like a CV, or the photo is unclear. Try a clearer photo or type your details below." }); return; }
       setCv((c) => ({
         education: c.education || r.education || '',
@@ -159,7 +159,7 @@ export function TestResults() {
   const onFile = async (file) => {
     setScan({ busy: true, text: 'Reading your result…' }); setMsg(null);
     try {
-      const r = await scanDocument('test', file, (p) => setScan({ busy: true, progress: p, text: `Reading text… ${p}%` }));
+      const r = await scanDocument('test', file, (p, label) => setScan({ busy: true, progress: p, text: label || `Reading… ${p}%` }));
       if (!r.is_test_result || !r.tests.length) { setScan({ ok: false, text: "We couldn't find test marks on this file. Try a clearer photo or type them below." }); return; }
       const found = r.tests.map((t) => ({ test_name: t.test_name, test_date: t.test_date || '', obtained: String(t.obtained), total: String(t.total), source: r.source }));
       setRows((old) => [...found, ...old.filter((x) => x.test_name || x.obtained)]);

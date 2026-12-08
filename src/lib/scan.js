@@ -15,7 +15,7 @@ async function compressImage(file, maxSide = 1600) {
     const img = await new Promise((resolve, reject) => {
       const i = new Image();
       i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error('This file is not a photo. Use a JPG/PNG image or a PDF.'));
+      i.onerror = () => reject(new Error('This photo format cannot be opened (for example HEIC). Take the photo again with the Take Photo button, or use a JPG/PNG image.'));
       i.src = url;
     });
     const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
@@ -111,12 +111,48 @@ async function ocrOnce(worker, image, psm) {
   return data;
 }
 
+// The OCR engine and English data are bundled with the app (see scripts/copy-ocr.mjs)
+const OCR_BASE = `${window.location.origin}/ocr`;
+const STAGES = {
+  'loading tesseract core': 'Starting the scanner…',
+  'initializing tesseract': 'Starting the scanner…',
+  'loading language traineddata': 'Loading English reading data…',
+  'initializing api': 'Getting ready…',
+  'recognizing text': 'Reading the photo…',
+};
+const OCR_TIME_LIMIT = 150_000;
+
 async function readWithOCR(kind, photo, onProgress) {
   const { createWorker } = await import('tesseract.js');
+  onProgress?.(5, 'Starting the scanner…');
   const worker = await createWorker('eng', 1, {
-    logger: (m) => m.status === 'recognizing text' && onProgress?.(Math.round(m.progress * 100)),
+    workerPath: `${OCR_BASE}/worker.min.js`,
+    corePath: OCR_BASE,
+    langPath: OCR_BASE,
+    gzip: true,
+    workerBlobURL: false,
+    logger: (m) => {
+      const label = STAGES[m.status];
+      if (!label) return;
+      const pct = m.status === 'recognizing text' ? 30 + Math.round(m.progress * 70) : Math.round(5 + m.progress * 25);
+      onProgress?.(pct, m.status === 'recognizing text' ? `${label} ${Math.round(m.progress * 100)}%` : label);
+    },
+    errorHandler: () => {},
+  });
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Scanning is taking too long on this phone. Try a smaller, clearer photo of just the marks table, or type the marks below.')), OCR_TIME_LIMIT);
   });
   try {
+    return await Promise.race([readWithWorker(kind, photo, worker), timeout]);
+  } finally {
+    clearTimeout(timer);
+    worker.terminate().catch(() => {});
+  }
+}
+
+async function readWithWorker(kind, photo, worker) {
+  {
     if (kind === 'cv') {
       const data = await ocrOnce(worker, photo.dataUrl, '3'); // normal page of text
       return { source: 'ocr', rawText: data.text.slice(0, 2000), ...PARSERS.cv(data.text) };
@@ -134,8 +170,6 @@ async function readWithOCR(kind, photo, onProgress) {
       }
     }
     return { source: 'ocr', rawText: text.slice(0, 2000), ...result };
-  } finally {
-    await worker.terminate();
   }
 }
 
@@ -149,7 +183,12 @@ export async function scanDocument(kind, file, onProgress) {
   });
   if (ai) return ai;
   if (isPdf) throw new Error('PDF reading needs the AI scanner, which is not switched on yet. Upload a photo or screenshot instead, or type the details below.');
-  return readWithOCR(kind, doc, onProgress);
+  try {
+    return await readWithOCR(kind, doc, onProgress);
+  } catch (e) {
+    if (/too long/.test(e.message || '')) throw e;
+    throw new Error(`The scanner could not start on this device (${e.message || 'unknown error'}). Check your internet connection and try again, or type the marks below.`);
+  }
 }
 
 export const readDmc = (file, onProgress) => scanDocument('dmc', file, onProgress);

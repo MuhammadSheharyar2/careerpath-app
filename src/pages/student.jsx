@@ -212,7 +212,6 @@ export function AcademicRecord() {
     setAddMsg({ ok: true, text });
     setNewSub({ name: '', obtained: '', total: '100' });
   };
-  const removeSubject = (i) => setForm((f) => ({ ...f, [tab]: { ...f[tab], subjects: f[tab].subjects.filter((_, j) => j !== i) } }));
 
   // AI: read marks from a photo of the DMC
   const onScan = async (e) => {
@@ -221,7 +220,7 @@ export function AcademicRecord() {
     if (!file) return;
     setScan({ busy: true, progress: 0, text: 'Reading your DMC…' });
     try {
-      const r = await readDmc(file, (p) => setScan({ busy: true, progress: p, text: `Reading text on the photo… ${p}%` }));
+      const r = await readDmc(file, (p, label) => setScan({ busy: true, progress: p, text: label || `Reading… ${p}%` }));
       if (!r.is_marks_certificate || (!r.subjects.length && r.total_obtained === null)) {
         setScan({
           ok: false,
@@ -361,12 +360,7 @@ export function AcademicRecord() {
           <tbody>
             {cur.subjects.map((s, i) => (
               <tr key={s.name}>
-                <td style={{ paddingTop: 14 }}>
-                  {s.name}
-                  {!readOnly && !DEFAULT_SUBJECTS.includes(s.name) && (
-                    <button type="button" className="link-btn" style={{ color: '#D32F2F', marginLeft: 6, fontSize: 12 }} onClick={() => removeSubject(i)} aria-label={`Remove ${s.name}`}>✕</button>
-                  )}
-                </td>
+                <td style={{ paddingTop: 14 }}>{s.name}</td>
                 <td style={{ textAlign: 'center' }}><input className={bad(s.obtained, s.total) ? 'bad' : ''} inputMode="numeric" value={s.obtained} onChange={(e) => setSubject(i, 'obtained', e.target.value)} placeholder="—" disabled={readOnly} aria-label={`${s.name} obtained`} /></td>
                 <td style={{ textAlign: 'center' }}><input inputMode="numeric" value={s.total} onChange={(e) => setSubject(i, 'total', e.target.value)} disabled={readOnly} aria-label={`${s.name} total`} /></td>
               </tr>
@@ -394,6 +388,7 @@ export function AcademicRecord() {
               <Field label="Total"><input inputMode="numeric" value={newSub.total} onChange={(e) => setNewSub({ ...newSub, total: digits(e.target.value) })} placeholder="100" aria-label="New subject total marks" /></Field>
             </div>
             {addMsg && <p className="small" style={{ color: addMsg.ok ? '#2E7D32' : '#D32F2F' }}>{addMsg.text}</p>}
+            <p className="muted small">To remove an added subject, clear its obtained marks in the table and save.</p>
             <Button type="submit" variant="secondary"><Icon name="add" size={18} />Add Subject</Button>
           </form>
         )}
