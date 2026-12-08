@@ -106,7 +106,8 @@ export function levelFor(match) {
  *   45% interests from the assessment answers
  *   20% parent questionnaire (preferred fields)
  */
-export function computeRecommendations({ academic, assessment, parent, careers }) {
+export function computeRecommendations({ academic, assessment, parent, careers, cv }) {
+  const cvSignals = cv?.field_signals || {};
   const overall = overallPercent(academic);
   const { tiebreak, ...rest } = assessment?.answers || {};
   const answers = Object.values(rest);
@@ -128,7 +129,10 @@ export function computeRecommendations({ academic, assessment, parent, careers }
       const parentScore = parentFields.length ? (parentLikes ? 100 : 30) : 50;
       // A tie-break answer ("which of these two do you prefer?") adds 5 points to that field
       const bonus = tiebreak === c.field ? 5 : 0;
-      const exact = 0.35 * academicScore + 0.45 * interest + 0.2 * parentScore + bonus;
+      // CV evidence (0-10 per field) adds up to 4 points
+      const cvScore = Math.max(0, Math.min(10, Number(cvSignals[c.field]) || 0));
+      const cvBonus = (cvScore / 10) * 4;
+      const exact = 0.35 * academicScore + 0.45 * interest + 0.2 * parentScore + bonus + cvBonus;
       const match = Math.min(100, Math.round(exact));
 
       const reasons = [
@@ -141,6 +145,7 @@ export function computeRecommendations({ academic, assessment, parent, careers }
           : 'Parent questionnaire not filled yet.',
       ];
       if (bonus) reasons.push('You chose this field when two fields were close.');
+      if (cvScore >= 5) reasons.push('Your CV shows skills and activities related to this field.');
       return { ...c, match, exact, level: levelFor(match), reasons, academicScore, interest, hits, parentLikes };
     })
     .sort((a, b) => b.exact - a.exact || b.academicScore - a.academicScore || b.interest - a.interest);

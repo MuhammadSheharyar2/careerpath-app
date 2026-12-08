@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
-import { readDmc } from '../lib/dmc';
+import { readDmc } from '../lib/scan';
 import {
   getAcademic, saveAcademic, getAssessment, saveAssessment, getParentResponse, saveParentResponse,
   getStudentBundle, linkChild, useLoad,
@@ -107,8 +107,13 @@ export function Home() {
               {steps.map((s) => (
                 <ListRow key={s.label} icon={s.icon} label={s.label} status={s.done ? 'Done' : isParent && s.to !== '/parent-questionnaire' ? 'Student' : 'To do'} done={s.done} onClick={() => navigate(s.to)} />
               ))}
+              <h2>Optional</h2>
+              <ListRow icon="assignment" label="CV & Skills" onClick={() => navigate('/cv')} />
+              <ListRow icon="check_circle" label="Old Test Results" onClick={() => navigate('/tests')} />
+              <h2>Results & practice</h2>
               <ListRow icon="work" label="Career Recommendations" onClick={() => navigate('/careers')} />
               <ListRow icon="account_balance" label="University Suggestions" onClick={() => navigate('/universities')} />
+              <ListRow icon="help" label="Free Mock Tests" onClick={() => navigate('/mock')} />
             </>
           )}
         </>

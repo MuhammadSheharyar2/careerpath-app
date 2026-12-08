@@ -8,6 +8,7 @@ import { Universities, UniversityDetails, Saved } from './pages/universities';
 import { Profile, Settings } from './pages/account';
 import { AdminOverview, AdminUsers, AdminUniversities } from './pages/admin';
 import { Privacy, Terms } from './pages/legal';
+import { CvProfile, TestResults, MockHome, MockRun } from './pages/extras';
 
 // Only for signed-out visitors
 function PublicOnly({ children }) {
@@ -65,6 +66,10 @@ export default function App() {
       <Route path="/assessment" element={<Private roles={USER}><Assessment /></Private>} />
       <Route path="/parent-questionnaire" element={<Private roles={USER}><ParentQuestionnaire /></Private>} />
       <Route path="/done" element={<Private roles={USER}><Done /></Private>} />
+      <Route path="/cv" element={<Private roles={USER}><CvProfile /></Private>} />
+      <Route path="/tests" element={<Private roles={USER}><TestResults /></Private>} />
+      <Route path="/mock" element={<Private roles={USER}><MockHome /></Private>} />
+      <Route path="/mock/:field" element={<Private roles={['student']}><MockRun /></Private>} />
       <Route path="/careers" element={<Private roles={USER}><Recommendations /></Private>} />
       <Route path="/careers/:slug" element={<Private roles={USER}><CareerDetails /></Private>} />
       <Route path="/compare" element={<Private roles={USER}><Compare /></Private>} />

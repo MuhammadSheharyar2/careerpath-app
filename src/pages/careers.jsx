@@ -119,6 +119,7 @@ function Section({ title, children }) {
 // ---------- 09 Career Details ----------
 export function CareerDetails() {
   const { slug } = useParams();
+  const { profile } = useAuth();
   const navigate = useNavigate();
   const { loading, error, reload, recs, ready, data, studentId } = useRecommendations();
   const c = recs.find((r) => r.slug === slug);
@@ -149,6 +150,7 @@ export function CareerDetails() {
       <Section title="Future scope"><p className="muted">{c.future_scope}</p></Section>
       <Button onClick={() => navigate(`/universities?program=${encodeURIComponent(c.program)}`)}>Find Universities</Button>
       <Button variant="secondary" onClick={() => navigate(`/compare?a=${c.slug}`)}>Compare with another career</Button>
+      {profile.role === 'student' && <Button variant="secondary" onClick={() => navigate(`/mock/${c.field}`)}>Take a free mock test</Button>}
     </Screen>
   );
 }

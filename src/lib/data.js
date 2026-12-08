@@ -38,11 +38,25 @@ export const saveParentResponse = (id, filledBy, values) =>
     ...values, student_id: id, filled_by: filledBy, updated_at: new Date().toISOString(),
   }));
 
+// ---------- CV, old test results, mock tests ----------
+export const getCv = (id) => run(supabase.from('cv_profiles').select('*').eq('student_id', id).maybeSingle());
+export const saveCv = (id, values) =>
+  run(supabase.from('cv_profiles').upsert({ ...values, student_id: id, updated_at: new Date().toISOString() }));
+export const getTests = (id) =>
+  run(supabase.from('test_results').select('*').eq('student_id', id).order('created_at', { ascending: false }));
+export const addTests = (id, list) => run(supabase.from('test_results').insert(list.map((t) => ({ ...t, student_id: id }))));
+export const deleteTest = (testId) => run(supabase.from('test_results').delete().eq('id', testId));
+export const getMockAttempts = (id) =>
+  run(supabase.from('mock_attempts').select('id, field, score, total, duration_sec, created_at')
+    .eq('student_id', id).order('created_at', { ascending: false }).limit(20));
+export const saveMockAttempt = (id, attempt) => run(supabase.from('mock_attempts').insert({ ...attempt, student_id: id }));
+
 export async function getStudentBundle(id) {
-  const [academic, assessment, parent, careers] = await Promise.all([
+  const [academic, assessment, parent, careers, cv] = await Promise.all([
     getAcademic(id), getAssessment(id), getParentResponse(id), getCareers(),
+    getCv(id).catch(() => null), // CV is optional
   ]);
-  return { academic, assessment, parent, careers };
+  return { academic, assessment, parent, careers, cv };
 }
 
 // ---------- saved universities ----------
