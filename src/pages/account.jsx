@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth';
 import { updateMyProfile, unlinkChild, getMyParents, useLoad } from '../lib/data';
 import { Screen, Button, Field, Icon, InfoBox, ListRow, Toggle, initials } from '../components/ui';
 import { LinkChildCard } from './student';
+import { LANGUAGES, getLanguage, setLanguage } from '../lib/i18n';
 
 export function Profile() {
   const { profile, user, kids, refresh, signOut } = useAuth();
@@ -98,6 +99,7 @@ export function Settings() {
   const { signOut, user } = useAuth();
   const navigate = useNavigate();
   const [prefs, setPrefs] = useState(readPrefs);
+  const [lang, setLang] = useState(getLanguage);
   const [pw, setPw] = useState('');
   const [msg, setMsg] = useState(null);
   const [help, setHelp] = useState(false);
@@ -122,7 +124,13 @@ export function Settings() {
         {[['notifications', 'Notifications'], ['reminders', 'Deadline reminders'], ['email', 'Email updates']].map(([k, l]) => (
           <div className="row between" style={{ padding: '12px 0' }} key={k}><span>{l}</span><Toggle on={prefs[k]} onChange={(v) => setPref(k, v)} label={l} /></div>
         ))}
-        <div className="row between" style={{ padding: '12px 0' }}><span>Language</span><span className="muted">English</span></div>
+        <div className="row between" style={{ padding: '12px 0' }}>
+          <span>Language</span>
+          <select data-no-translate value={lang} onChange={(e) => { setLang(e.target.value); setLanguage(e.target.value); }} aria-label="Language"
+            style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid rgba(95,107,122,.4)', background: '#fff', maxWidth: 190 }}>
+            {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+          </select>
+        </div>
       </div>
 
       <span className="label-caps">Account</span>

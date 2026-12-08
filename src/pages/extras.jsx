@@ -101,11 +101,17 @@ export function CvProfile() {
   };
 
   const save = async () => {
-    setBusy(true); setMsg(null);
+    setMsg(null);
+    const achievements = cv.achievements.map((a) => a.trim()).filter(Boolean);
+    if (!cv.education.trim() && !cv.skills.length && !cv.interests.length && !achievements.length) {
+      setMsg({ ok: false, text: 'Nothing to save yet. Scan your CV or add your education, at least one skill, interest or achievement first.' });
+      return;
+    }
+    setBusy(true);
     try {
       const fromText = signalsFromText(cv);
       const field_signals = Object.fromEntries(Object.keys(FIELDS).map((f) => [f, Math.max(Number(cv.field_signals[f]) || 0, fromText[f])]));
-      await saveCv(studentId, { ...cv, education: cv.education || null, field_signals });
+      await saveCv(studentId, { ...cv, achievements, education: cv.education.trim() || null, field_signals });
       setCv((c) => ({ ...c, field_signals }));
       setMsg({ ok: true, text: 'Saved. Your CV now counts towards your career recommendations.' });
     } catch (e) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
