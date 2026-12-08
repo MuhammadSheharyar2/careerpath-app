@@ -38,7 +38,10 @@ p { margin: 0; }
 .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
 .between { justify-content: space-between; }
 .grow { flex: 1; min-width: 0; }
-.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.two-col > * { min-width: 0; }
+.field-box input { width: 100%; }
+.btn.disabled { opacity: .7; pointer-events: none; }
 .spacer { flex: 1; }
 
 /* ---------- app bar + bottom nav ---------- */

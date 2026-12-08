@@ -263,6 +263,25 @@ After the build finishes, the repo's **Releases** page (right side of the repo h
 
 ---
 
+## Part 11 – Turn on AI reading of DMC photos (optional)
+
+The **Scan DMC Photo** button on the Academic Record screen works in two ways:
+
+| Mode | When | Quality | Cost |
+|---|---|---|---|
+| **AI (Claude Opus 5.5)** | when `ANTHROPIC_API_KEY` is set in Vercel | Best: reads tables, totals, split marks, phone photos | about 1–2 US cents per scan |
+| **Basic text reading** (Tesseract.js, on the phone/browser) | automatically, when no key is set | Good on clear, straight photos; check numbers | free |
+
+To turn on AI reading:
+1. Go to https://console.anthropic.com → sign in → **Billing** → add a payment method and some credit (e.g. $5).
+2. **API Keys** → **Create Key** → name it `careerpath` → copy it (it is shown only once).
+3. Vercel → your project → **Settings → Environment Variables** → add `ANTHROPIC_API_KEY` = the key (Production) → **Save**.
+4. **Deployments → ⋯ → Redeploy.**
+
+The key stays on Vercel's server (`api/read-dmc.js`); it is never inside the website code or the APK. Only signed-in users can use the scanner.
+
+---
+
 ## Troubleshooting
 
 | Problem | Fix |

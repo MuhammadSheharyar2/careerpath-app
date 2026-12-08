@@ -7,7 +7,40 @@ export const FIELDS = {
   business: 'Business',
 };
 
-export const DEFAULT_SUBJECTS = ['Mathematics', 'Physics', 'Chemistry', 'Biology', 'Computer Science', 'English'];
+export const DEFAULT_SUBJECTS = ['English', 'Urdu', 'Islamiyat', 'Pakistan Studies', 'Mathematics', 'Physics', 'Chemistry', 'Biology', 'Computer Science'];
+
+// Words that identify each subject on a scanned DMC (used by the free OCR fallback)
+export const SUBJECT_ALIASES = {
+  English: ['english'],
+  Urdu: ['urdu'],
+  Islamiyat: ['islamiyat', 'islamiat', 'islamic'],
+  'Pakistan Studies': ['pakistan', 'pak. st', 'pak st', 'mutalia'],
+  Mathematics: ['mathematics', 'maths', 'math'],
+  Physics: ['physics'],
+  Chemistry: ['chemistry'],
+  Biology: ['biology'],
+  'Computer Science': ['computer'],
+};
+
+// How much each key subject counts for each career (so careers in the same field don't tie)
+const SUBJECT_WEIGHTS = {
+  'computer-science': { Mathematics: 0.5, 'Computer Science': 0.5 },
+  'software-engineering': { 'Computer Science': 0.6, Mathematics: 0.4 },
+  'artificial-intelligence': { Mathematics: 0.6, 'Computer Science': 0.4 },
+  'electrical-engineering': { Physics: 0.6, Mathematics: 0.4 },
+  'mechanical-engineering': { Mathematics: 0.5, Physics: 0.5 },
+  medicine: { Biology: 0.6, Chemistry: 0.4 },
+  pharmacy: { Chemistry: 0.6, Biology: 0.4 },
+  'business-administration': { English: 0.6, Mathematics: 0.4 },
+  'accounting-finance': { Mathematics: 0.6, English: 0.4 },
+};
+
+// Subjects of the student's highest level (Intermediate if entered, otherwise Matric)
+export function currentSubjects(academic) {
+  const all = academic?.subjects || [];
+  const inter = all.filter((s) => s.level === 'inter');
+  return inter.length ? inter : all.filter((s) => s.level !== 'inter');
+}
 export const CITIES = ['Peshawar', 'Islamabad', 'Lahore', 'Karachi', 'Topi, Swabi', 'Any city'];
 export const BUDGETS = ['Under PKR 10,000', 'PKR 10,000 – 20,000', 'PKR 20,000 – 40,000', 'PKR 40,000 – 80,000', 'Above PKR 80,000'];
 
@@ -75,22 +108,28 @@ export function levelFor(match) {
  */
 export function computeRecommendations({ academic, assessment, parent, careers }) {
   const overall = overallPercent(academic);
-  const answers = Object.values(assessment?.answers || {});
-  const subjects = (academic?.subjects || []).filter((s) => num(s.total) > 0 && num(s.obtained) !== null);
+  const { tiebreak, ...rest } = assessment?.answers || {};
+  const answers = Object.values(rest);
+  const subjects = currentSubjects(academic).filter((s) => num(s.total) > 0 && num(s.obtained) !== null);
   const parentFields = parent?.preferred_fields || [];
 
   return (careers || [])
     .map((c) => {
       const keySubjects = subjects.filter((s) => c.key_subjects.includes(s.name));
+      const weights = SUBJECT_WEIGHTS[c.slug] || {};
+      const weightSum = keySubjects.reduce((sum, s) => sum + (weights[s.name] ?? 1), 0);
       const subjectAvg = keySubjects.length
-        ? keySubjects.reduce((sum, s) => sum + (num(s.obtained) / num(s.total)) * 100, 0) / keySubjects.length
+        ? keySubjects.reduce((sum, s) => sum + (num(s.obtained) / num(s.total)) * 100 * (weights[s.name] ?? 1), 0) / weightSum
         : null;
       const academicScore = subjectAvg ?? overall ?? 50;
       const hits = answers.filter((a) => a === c.field).length;
       const interest = answers.length ? (hits / answers.length) * 100 : 50;
       const parentLikes = parentFields.includes(c.field);
       const parentScore = parentFields.length ? (parentLikes ? 100 : 30) : 50;
-      const match = Math.round(0.35 * academicScore + 0.45 * interest + 0.2 * parentScore);
+      // A tie-break answer ("which of these two do you prefer?") adds 5 points to that field
+      const bonus = tiebreak === c.field ? 5 : 0;
+      const exact = 0.35 * academicScore + 0.45 * interest + 0.2 * parentScore + bonus;
+      const match = Math.min(100, Math.round(exact));
 
       const reasons = [
         keySubjects.length
@@ -101,9 +140,40 @@ export function computeRecommendations({ academic, assessment, parent, careers }
           ? parentLikes ? 'Your parents also prefer this field.' : "This is not one of your parents' preferred fields."
           : 'Parent questionnaire not filled yet.',
       ];
-      return { ...c, match, level: levelFor(match), reasons, academicScore, interest, hits, parentLikes };
+      if (bonus) reasons.push('You chose this field when two fields were close.');
+      return { ...c, match, exact, level: levelFor(match), reasons, academicScore, interest, hits, parentLikes };
     })
-    .sort((a, b) => b.match - a.match || b.academicScore - a.academicScore);
+    .sort((a, b) => b.exact - a.exact || b.academicScore - a.academicScore || b.interest - a.interest);
+}
+
+/**
+ * Picks ONE best field (tech / engineering / medical / business) from the career scores.
+ * Each field's score is its best career's score. If the top two fields are within
+ * 3 points and the student hasn't chosen yet, `needsTiebreak` asks them to choose.
+ */
+export function bestField(recs, answers = {}) {
+  const byField = {};
+  for (const r of recs) if (!byField[r.field] || r.exact > byField[r.field].exact) byField[r.field] = r;
+  const ranked = Object.values(byField).sort((a, b) => b.exact - a.exact || b.academicScore - a.academicScore || b.interest - a.interest);
+  const [top, second] = ranked;
+  if (!top) return null;
+  const gap = second ? top.exact - second.exact : 100;
+  const reasons = [];
+  if (second) {
+    if (top.interest > second.interest) reasons.push(`more of your assessment answers (${top.hits}) pointed to ${FIELDS[top.field]} than to ${FIELDS[second.field]} (${second.hits})`);
+    if (top.academicScore > second.academicScore) reasons.push(`your marks in its key subjects are higher (${Math.round(top.academicScore)}% vs ${Math.round(second.academicScore)}%)`);
+    if (top.parentLikes && !second.parentLikes) reasons.push('your parents prefer it');
+    if (answers.tiebreak === top.field) reasons.push('you chose it when the two fields were close');
+  }
+  return {
+    field: top.field,
+    label: FIELDS[top.field],
+    career: top,
+    runnerUp: second ? { field: second.field, label: FIELDS[second.field], career: second } : null,
+    gap: Math.round(gap * 10) / 10,
+    needsTiebreak: Boolean(second) && gap < 3 && !answers.tiebreak,
+    reasons,
+  };
 }
 
 // Compare the student's percentage with a university's minimum merit

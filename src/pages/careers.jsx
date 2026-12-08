@@ -2,8 +2,8 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
-import { getStudentBundle, useLoad } from '../lib/data';
-import { computeRecommendations, isAcademicComplete, isAssessmentComplete, isParentComplete, FIELDS } from '../lib/recommend';
+import { getStudentBundle, saveAssessment, useLoad } from '../lib/data';
+import { computeRecommendations, bestField, isAcademicComplete, isAssessmentComplete, isParentComplete, FIELDS } from '../lib/recommend';
 import { Screen, Button, Chip, Icon, Badge, InfoBox, ErrorState, EmptyState, Skeleton, Field } from '../components/ui';
 
 // Loads everything needed and works out the recommendations
@@ -27,12 +27,12 @@ function NotReady({ data, studentId }) {
   );
 }
 
-export function CareerCard({ c, onClick }) {
+export function CareerCard({ c, onClick, shown }) {
   return (
     <button type="button" className="card card-link" onClick={onClick}>
       <div className="row">
         <Badge icon="work" size={44} />
-        <div className="grow"><div className="card-title">{c.name}</div><div className="match">{c.match}% match · {c.level}</div></div>
+        <div className="grow"><div className="card-title">{c.name}</div><div className="match">{shown ?? c.match}% match · {c.level}</div></div>
       </div>
       <p className="muted">Why: {c.reasons[0]} {c.reasons[1]}</p>
       <span className="view-link">View Details <Icon name="chevron_right" size={20} /></span>
@@ -40,10 +40,52 @@ export function CareerCard({ c, onClick }) {
   );
 }
 
+// Show one decimal only when two neighbouring careers would otherwise look tied (e.g. 76% and 76%)
+const shownMatch = (list, i) => {
+  const r = (x) => Math.round(x.exact);
+  const tied = (list[i - 1] && r(list[i - 1]) === r(list[i])) || (list[i + 1] && r(list[i + 1]) === r(list[i]));
+  return tied ? (Math.round(list[i].exact * 10) / 10).toFixed(1) : list[i].match;
+};
+
+// One clear best field; when two fields are almost equal the student picks between them
+function BestFieldCard({ best, canChoose, onChoose }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!best) return null;
+  if (best.needsTiebreak) {
+    const choose = async (field) => {
+      setBusy(true); setErr('');
+      try { await onChoose(field); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    };
+    return (
+      <div className="card tint">
+        <span className="label-caps">One more question</span>
+        <h2>{best.label} and {best.runnerUp.label} are very close</h2>
+        <p className="muted">Your marks and answers fit both almost equally ({best.career.match}% and {best.runnerUp.career.match}%). {canChoose ? 'Which one interests you more? We will make it your best field.' : 'Ask your child to choose the one they prefer.'}</p>
+        {canChoose && <div className="two-col">{[best, best.runnerUp].map((f) => <Button key={f.field} variant="secondary" disabled={busy} onClick={() => choose(f.field)}>{f.label}</Button>)}</div>}
+        {err && <p className="field-error">{err}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="card tint" style={{ border: '2px solid #1565C0' }}>
+      <span className="label-caps">Your best field</span>
+      <div className="row">
+        <Badge icon="check_circle" size={48} tone="white" />
+        <div className="grow"><h2>{best.label}</h2><div className="match">Top career: {best.career.name} · {best.career.match}% match</div></div>
+      </div>
+      {best.runnerUp && (
+        <p className="muted small">Ahead of {best.runnerUp.label} ({best.runnerUp.career.match}%){best.reasons.length ? ` because ${best.reasons.join(', ')}.` : '.'}</p>
+      )}
+    </div>
+  );
+}
+
 // ---------- 08 Career Recommendations ----------
 export function Recommendations() {
   const navigate = useNavigate();
   const { loading, error, data, reload, recs, ready, studentId } = useRecommendations();
+  const { profile } = useAuth();
   const [showAll, setShowAll] = useState(false);
   const list = showAll ? recs : recs.slice(0, 3);
 
@@ -60,7 +102,9 @@ export function Recommendations() {
       {!isParentComplete(data.parent) && (
         <InfoBox icon="people">The parent questionnaire is not filled yet. <button className="link-btn" onClick={() => navigate('/parent-questionnaire')}>Fill it now</button> for better results.</InfoBox>
       )}
-      {list.map((c) => <CareerCard key={c.slug} c={c} onClick={() => navigate(`/careers/${c.slug}`)} />)}
+      <BestFieldCard best={bestField(recs, data.assessment?.answers)} canChoose={profile.role === 'student'} onChoose={async (field) => { await saveAssessment(studentId, { ...data.assessment.answers, tiebreak: field }, true); reload(); }} />
+      <h3>Top careers for you</h3>
+      {list.map((c, i) => <CareerCard key={c.slug} c={c} shown={shownMatch(list, i)} onClick={() => navigate(`/careers/${c.slug}`)} />)}
       {recs.length > 3 && <Button variant="secondary" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show top 3 only' : `Show all ${recs.length} careers`}</Button>}
       <p className="muted small center-text">These are suggestions to guide you; the final choice is yours.</p>
     </>

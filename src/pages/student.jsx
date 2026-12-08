@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
+import { readDmc } from '../lib/dmc';
 import {
   getAcademic, saveAcademic, getAssessment, saveAssessment, getParentResponse, saveParentResponse,
   getStudentBundle, linkChild, useLoad,
@@ -120,6 +121,29 @@ export function Home() {
 const toForm = (v) => (v === null || v === undefined ? '' : String(v));
 const toNum = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 
+const LEVELS = { matric: 'Matric (SSC)', inter: 'Intermediate (HSSC)' };
+
+// The subject rows for one level, filled with any saved marks
+const subjectRows = (saved, level) => {
+  const mine = saved.filter((s) => (s.level || 'matric') === level);
+  const names = [...new Set([...DEFAULT_SUBJECTS, ...mine.map((s) => s.name)])];
+  return names.map((name) => {
+    const s = mine.find((x) => x.name === name);
+    return { name, obtained: toForm(s?.obtained), total: toForm(s?.total ?? 100) };
+  });
+};
+
+// Adds up the subjects that have marks; null when no subject is filled
+const sumSubjects = (rows) => {
+  const filled = rows.filter((s) => s.obtained !== '');
+  if (!filled.length) return null;
+  return {
+    obtained: filled.reduce((a, s) => a + Number(s.obtained), 0),
+    total: filled.reduce((a, s) => a + Number(s.total || 0), 0),
+    count: filled.length,
+  };
+};
+
 export function AcademicRecord() {
   const { profile, studentId } = useAuth();
   const navigate = useNavigate();
@@ -129,6 +153,8 @@ export function AcademicRecord() {
   const [invalid, setInvalid] = useState(null);
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [scan, setScan] = useState(null); // { busy, progress, ok, text }
+  const [newSubject, setNewSubject] = useState('');
   const { loading, error, data, reload } = useLoad(() => (studentId ? getAcademic(studentId) : Promise.resolve(null)), [studentId]);
 
   useEffect(() => {
@@ -136,38 +162,99 @@ export function AcademicRecord() {
     const r = data || {};
     const saved = r.subjects || [];
     setForm({
-      matric_obtained: toForm(r.matric_obtained), matric_total: toForm(r.matric_total ?? 1100),
-      inter_obtained: toForm(r.inter_obtained), inter_total: toForm(r.inter_total ?? 1100),
-      subjects: [...new Set([...DEFAULT_SUBJECTS, ...saved.map((s) => s.name)])].map((name) => {
-        const s = saved.find((x) => x.name === name);
-        return { name, obtained: toForm(s?.obtained), total: toForm(s?.total ?? 100) };
-      }),
+      matric: { obtained: toForm(r.matric_obtained), total: toForm(r.matric_total ?? 1100), subjects: subjectRows(saved, 'matric') },
+      inter: { obtained: toForm(r.inter_obtained), total: toForm(r.inter_total ?? 1100), subjects: subjectRows(saved, 'inter') },
     });
+    if (r.inter_obtained !== null && r.inter_obtained !== undefined) setTab('inter');
   }, [loading, error, data]);
 
   if (!studentId) return <Screen title="Academic Record"><EmptyState icon="link" title="No child linked" text="Link your child's account from Home first." action="Go to Home" onAction={() => navigate('/home')} /></Screen>;
   if (error) return <Screen title="Academic Record"><ErrorState text={error} onRetry={reload} /></Screen>;
   if (loading || !form) return <Screen title="Academic Record"><Skeleton cards={2} /></Screen>;
 
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v.replace(/[^0-9]/g, '') }));
-  const setSubject = (i, k, v) => setForm((f) => ({ ...f, subjects: f.subjects.map((s, j) => (j === i ? { ...s, [k]: v.replace(/[^0-9]/g, '') } : s)) }));
+  const digits = (v) => String(v).replace(/[^0-9]/g, '');
+  const cur = form[tab];
+  const sum = sumSubjects(cur.subjects);
+  const shownObtained = sum ? String(sum.obtained) : cur.obtained;
+  const shownTotal = sum ? String(sum.total) : cur.total;
+  const pctNow = percent(shownObtained, shownTotal);
   const bad = (o, t) => o !== '' && t !== '' && Number(o) > Number(t);
-  const pctNow = percent(form[`${tab}_obtained`], form[`${tab}_total`]);
+
+  const setLevel = (k, v) => setForm((f) => ({ ...f, [tab]: { ...f[tab], [k]: digits(v) } }));
+  const setSubject = (i, k, v) => setForm((f) => ({
+    ...f, [tab]: { ...f[tab], subjects: f[tab].subjects.map((s, j) => (j === i ? { ...s, [k]: digits(v) } : s)) },
+  }));
+  const addSubject = (e) => {
+    e.preventDefault();
+    const name = newSubject.trim().replace(/\b\w/g, (c) => c.toUpperCase());
+    if (!name || cur.subjects.some((s) => s.name.toLowerCase() === name.toLowerCase())) return;
+    setForm((f) => ({ ...f, [tab]: { ...f[tab], subjects: [...f[tab].subjects, { name, obtained: '', total: '100' }] } }));
+    setNewSubject('');
+  };
+
+  // AI: read marks from a photo of the DMC
+  const onScan = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setScan({ busy: true, progress: 0, text: 'Reading your DMC…' });
+    try {
+      const r = await readDmc(file, (p) => setScan({ busy: true, progress: p, text: `Reading text on the photo… ${p}%` }));
+      if (!r.is_marks_certificate || (!r.subjects.length && r.total_obtained === null)) {
+        setScan({ ok: false, text: "We couldn't find marks on this photo. Take a clear, straight photo of the whole DMC in good light, or type the marks below." });
+        return;
+      }
+      const level = r.level === 'matric' || r.level === 'inter' ? r.level : tab;
+      setForm((f) => {
+        const rows = f[level].subjects.map((s) => ({ ...s }));
+        for (const sub of r.subjects) {
+          const row = rows.find((s) => s.name.toLowerCase() === sub.name.toLowerCase());
+          if (row) { row.obtained = String(sub.obtained); row.total = String(sub.total); }
+          else rows.push({ name: sub.name, obtained: String(sub.obtained), total: String(sub.total) });
+        }
+        const next = { ...f[level], subjects: rows };
+        if (r.total_obtained !== null) next.obtained = String(r.total_obtained);
+        if (r.total_max !== null) next.total = String(r.total_max);
+        return { ...f, [level]: next };
+      });
+      setTab(level);
+      const filled = sumSubjects(r.subjects.map((s) => ({ obtained: String(s.obtained), total: String(s.total) })));
+      const mismatch = filled && r.total_obtained !== null && filled.obtained !== r.total_obtained
+        ? ` Note: the subjects add up to ${filled.obtained}, but the DMC total says ${r.total_obtained} — a subject may be missing.` : '';
+      setScan({
+        ok: true,
+        text: `${r.source === 'ai' ? 'AI read' : 'Read'} ${r.subjects.length} subject${r.subjects.length === 1 ? '' : 's'} from your ${LEVELS[level]} DMC.${r.source === 'ai' ? '' : ' (Basic text reading was used, so check each number carefully.)'} Please check the marks, then tap Save.${mismatch}`,
+      });
+    } catch (err) {
+      setScan({ ok: false, text: err.message || 'Could not read the photo. Please type the marks instead.' });
+    }
+  };
+
+  const levelResult = (lv) => {
+    const s = sumSubjects(form[lv].subjects);
+    return s ? { obtained: s.obtained, total: s.total } : { obtained: toNum(form[lv].obtained), total: toNum(form[lv].total) };
+  };
 
   const save = async () => {
     setSaveError('');
     const problems = [];
-    if (bad(form.matric_obtained, form.matric_total)) problems.push('Matric');
-    if (bad(form.inter_obtained, form.inter_total)) problems.push('Intermediate');
-    form.subjects.forEach((s) => bad(s.obtained, s.total) && problems.push(s.name));
+    for (const lv of ['matric', 'inter']) {
+      const res = levelResult(lv);
+      if (res.obtained !== null && res.total !== null && res.obtained > res.total) problems.push(lv === 'matric' ? 'Matric' : 'Intermediate');
+      form[lv].subjects.forEach((s) => bad(s.obtained, s.total) && problems.push(`${s.name} (${lv === 'matric' ? 'Matric' : 'Inter'})`));
+    }
     if (problems.length) { setInvalid(problems); return; }
-    if (form.matric_obtained === '' && form.inter_obtained === '') { setSaveError('Enter your obtained marks for Matric or Intermediate.'); return; }
+    const m = levelResult('matric');
+    const i = levelResult('inter');
+    if (m.obtained === null && i.obtained === null) { setSaveError('Enter your marks for Matric or Intermediate (or scan your DMC).'); return; }
     setBusy(true);
     try {
       await saveAcademic(studentId, {
-        matric_obtained: toNum(form.matric_obtained), matric_total: toNum(form.matric_total),
-        inter_obtained: toNum(form.inter_obtained), inter_total: toNum(form.inter_total),
-        subjects: form.subjects.filter((s) => s.obtained !== '').map((s) => ({ name: s.name, obtained: Number(s.obtained), total: Number(s.total || 100) })),
+        matric_obtained: m.obtained, matric_total: m.obtained === null ? toNum(form.matric.total) : m.total,
+        inter_obtained: i.obtained, inter_total: i.obtained === null ? toNum(form.inter.total) : i.total,
+        subjects: ['matric', 'inter'].flatMap((lv) => form[lv].subjects
+          .filter((s) => s.obtained !== '')
+          .map((s) => ({ name: s.name, obtained: Number(s.obtained), total: Number(s.total || 100), level: lv }))),
       });
       navigate('/assessment');
     } catch (e) { setSaveError(e.message); } finally { setBusy(false); }
@@ -191,36 +278,68 @@ export function AcademicRecord() {
   return (
     <Screen title="Academic Record">
       {readOnly && <InfoBox icon="people">Only the student can edit these marks. You are viewing them.</InfoBox>}
+
+      {!readOnly && (
+        <div className="card tint">
+          <div className="row">
+            <Badge icon="assignment" size={44} tone="white" />
+            <div className="grow"><h3>Scan your DMC with AI</h3><p className="muted small">Take or choose a clear photo of your marks certificate and the marks are filled in for you.</p></div>
+          </div>
+          <label className={`btn btn-primary${scan?.busy ? ' disabled' : ''}`} style={{ cursor: scan?.busy ? 'wait' : 'pointer' }}>
+            <Icon name="search" size={20} />{scan?.busy ? 'Reading…' : 'Scan DMC Photo'}
+            <input type="file" accept="image/*" onChange={onScan} disabled={scan?.busy} hidden />
+          </label>
+          {scan?.busy && <Progress value={scan.progress || 10} />}
+          {scan?.text && <p className="small" style={{ color: scan.ok === false ? '#D32F2F' : '#0D2B5E' }}>{scan.text}</p>}
+        </div>
+      )}
+
       <div className="row-wrap">
-        <Chip selected={tab === 'matric'} onClick={() => setTab('matric')}>Matric (SSC)</Chip>
-        <Chip selected={tab === 'inter'} onClick={() => setTab('inter')}>Intermediate (HSSC)</Chip>
+        {Object.entries(LEVELS).map(([k, l]) => <Chip key={k} selected={tab === k} onClick={() => setTab(k)}>{l}</Chip>)}
       </div>
       <div className="card">
         <h2>{tab === 'matric' ? 'Matric' : 'Intermediate'} — total marks</h2>
         <div className="two-col">
-          <Field label="Obtained marks" error={bad(form[`${tab}_obtained`], form[`${tab}_total`]) ? 'More than total' : ''}>
-            <input inputMode="numeric" value={form[`${tab}_obtained`]} onChange={(e) => set(`${tab}_obtained`, e.target.value)} placeholder="e.g. 850" disabled={readOnly} />
+          <Field label="Obtained marks" error={bad(shownObtained, shownTotal) ? 'More than total' : ''}>
+            <input inputMode="numeric" value={shownObtained} onChange={(e) => setLevel('obtained', e.target.value)} placeholder="e.g. 850" disabled={readOnly} readOnly={Boolean(sum)} />
           </Field>
           <Field label="Total marks">
-            <input inputMode="numeric" value={form[`${tab}_total`]} onChange={(e) => set(`${tab}_total`, e.target.value)} placeholder="1100" disabled={readOnly} />
+            <input inputMode="numeric" value={shownTotal} onChange={(e) => setLevel('total', e.target.value)} placeholder="1100" disabled={readOnly} readOnly={Boolean(sum)} />
           </Field>
         </div>
         <div className="row"><Progress value={pctNow || 0} /><b className="match">{pctNow !== null ? `${pctNow}%` : '—'}</b></div>
+        <p className="muted small">
+          {sum ? `✓ Added up automatically from ${sum.count} subject${sum.count === 1 ? '' : 's'} below.` : 'Fill in the subjects below and the totals are added up automatically, or type the totals here.'}
+        </p>
       </div>
+
       <h2>Subject-wise marks</h2>
       <div className="card flat" style={{ padding: '8px 16px' }}>
         <table className="table">
           <thead><tr><th>Subject</th><th style={{ textAlign: 'center' }}>Obtained</th><th style={{ textAlign: 'center' }}>Total</th></tr></thead>
           <tbody>
-            {form.subjects.map((s, i) => (
+            {cur.subjects.map((s, i) => (
               <tr key={s.name}>
                 <td style={{ paddingTop: 14 }}>{s.name}</td>
                 <td style={{ textAlign: 'center' }}><input className={bad(s.obtained, s.total) ? 'bad' : ''} inputMode="numeric" value={s.obtained} onChange={(e) => setSubject(i, 'obtained', e.target.value)} placeholder="—" disabled={readOnly} aria-label={`${s.name} obtained`} /></td>
                 <td style={{ textAlign: 'center' }}><input inputMode="numeric" value={s.total} onChange={(e) => setSubject(i, 'total', e.target.value)} disabled={readOnly} aria-label={`${s.name} total`} /></td>
               </tr>
             ))}
+            {sum && (
+              <tr>
+                <td style={{ paddingTop: 10 }}><b>Total</b></td>
+                <td style={{ textAlign: 'center', paddingTop: 10 }}><b>{sum.obtained}</b></td>
+                <td style={{ textAlign: 'center', paddingTop: 10 }}><b>{sum.total}</b></td>
+              </tr>
+            )}
           </tbody>
         </table>
+        {!readOnly && (
+          <form className="row" style={{ padding: '8px 0' }} onSubmit={addSubject}>
+            <div className="grow"><Field><input value={newSubject} onChange={(e) => setNewSubject(e.target.value)} placeholder="Add another subject" aria-label="New subject name" /></Field></div>
+            <Button type="submit" variant="secondary" className="btn-small" disabled={!newSubject.trim()}><Icon name="add" size={16} />Add</Button>
+          </form>
+        )}
       </div>
       <InfoBox>Leave a subject empty if you did not study it. Your academic performance helps us suggest suitable career options.</InfoBox>
       {saveError && <InfoBox icon="error" tone="error">{saveError}</InfoBox>}
@@ -260,7 +379,7 @@ export function Assessment() {
   if (loading || !answers) return <Screen title="Student Assessment"><Skeleton cards={1} /></Screen>;
 
   const q = QUESTIONS[index];
-  const answered = Object.keys(answers).length;
+  const answered = QUESTIONS.filter((x) => answers[x.id]).length;
   const last = index === QUESTIONS.length - 1;
 
   const next = async () => {
