@@ -10,6 +10,14 @@ if (!fs.existsSync(file)) {
 }
 
 let xml = fs.readFileSync(file, 'utf8');
+
+// Camera permission: lets the "Take Photo" button open the camera inside the app
+if (!xml.includes('android.permission.CAMERA')) {
+  xml = xml.replace('<application', '<uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n\n    <application');
+  fs.writeFileSync(file, xml);
+  console.log('Added camera permission to AndroidManifest.xml');
+}
+
 if (xml.includes('android:host="login-callback"')) {
   console.log('Deep link already present.');
   process.exit(0);

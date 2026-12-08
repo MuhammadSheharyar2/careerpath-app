@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Browser } from '@capacitor/browser';
 import { useAuth } from '../lib/auth';
 import { getUniversities, getCareers, getAcademic, getParentResponse, getSavedIds, setSaved, useLoad } from '../lib/data';
-import { overallPercent, eligibility, formatPKR } from '../lib/recommend';
+import { overallPercent, eligibility, formatPKR, FIELDS } from '../lib/recommend';
 import { isNative } from '../lib/supabase';
 import { Screen, Button, Chip, Icon, Badge, InfoBox, ErrorState, EmptyState, Skeleton, Field } from '../components/ui';
 
@@ -16,7 +16,8 @@ async function loadUniData(studentId, role) {
     studentId ? getParentResponse(studentId) : null,
     studentId && role === 'student' ? getSavedIds(studentId) : [],
   ]);
-  return { unis, careers, percent: overallPercent(academic), parent, saved };
+  const programField = Object.fromEntries(careers.map((c) => [c.program, c.field]));
+  return { unis, careers, programField, percent: overallPercent(academic), parent, saved };
 }
 
 function Eligibility({ uni, percent }) {
@@ -52,6 +53,7 @@ export function Universities() {
   const [search, setSearch] = useState('');
   const [city, setCity] = useState('');
   const [program, setProgram] = useState(params.get('program') || '');
+  const [field, setField] = useState(params.get('field') || '');
   const [fee, setFee] = useState('');
   const [eligibleOnly, setEligibleOnly] = useState(false);
   const [showFilters, setShowFilters] = useState(Boolean(params.get('program')));
@@ -63,10 +65,11 @@ export function Universities() {
       .filter((u) => !s || `${u.short_name} ${u.name} ${u.city}`.toLowerCase().includes(s))
       .filter((u) => !city || u.city === city)
       .filter((u) => !program || u.programs.includes(program))
+      .filter((u) => !field || u.programs.some((p) => data.programField[p] === field))
       .filter((u) => !fee || (u.fee_per_year ?? 0) <= Number(fee))
       .filter((u) => !eligibleOnly || eligibility(u, data.percent)?.key === 'ok')
       .sort((x, y) => (data.parent?.preferred_city === y.city) - (data.parent?.preferred_city === x.city));
-  }, [data, search, city, program, fee, eligibleOnly]);
+  }, [data, search, city, program, fee, eligibleOnly, field]);
 
   let body;
   if (error) body = <ErrorState title="Couldn't load universities" text="Check your internet connection and try again." onRetry={reload} />;
@@ -95,13 +98,18 @@ export function Universities() {
           </div>
         )}
         <div className="row-wrap">
+          <Chip selected={!field} onClick={() => setField('')}>All fields</Chip>
+          {Object.entries(FIELDS).map(([k, l]) => <Chip key={k} selected={field === k} onClick={() => setField(field === k ? '' : k)}>{l}</Chip>)}
+        </div>
+        <p className="muted small">{list.length} of {data.unis.length} universities</p>
+        <div className="row-wrap">
           {city && <Chip selected onClick={() => setCity('')}>{city} ✕</Chip>}
           {program && <Chip selected onClick={() => setProgram('')}>{program} ✕</Chip>}
           {fee && <Chip selected onClick={() => setFee('')}>{FEES.find((f) => f[0] === fee)[1]} ✕</Chip>}
           {data.percent !== null && <Chip selected={eligibleOnly} onClick={() => setEligibleOnly(!eligibleOnly)}>Eligible for me ({data.percent}%)</Chip>}
         </div>
         {list.length === 0 ? (
-          <EmptyState icon="search" title="No universities match" text="Try removing some filters." action="Clear filters" onAction={() => { setCity(''); setProgram(''); setFee(''); setEligibleOnly(false); setSearch(''); }} />
+          <EmptyState icon="search" title="No universities match" text="Try removing some filters." action="Clear filters" onAction={() => { setCity(''); setProgram(''); setFee(''); setEligibleOnly(false); setSearch(''); setField(''); }} />
         ) : (
           list.map((u) => <UniversityCard key={u.id} u={u} percent={data.percent} onClick={() => navigate(`/universities/${u.id}`)} />)
         )}

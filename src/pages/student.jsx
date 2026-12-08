@@ -206,7 +206,13 @@ export function AcademicRecord() {
     try {
       const r = await readDmc(file, (p) => setScan({ busy: true, progress: p, text: `Reading text on the photo… ${p}%` }));
       if (!r.is_marks_certificate || (!r.subjects.length && r.total_obtained === null)) {
-        setScan({ ok: false, text: "We couldn't find marks on this photo. Take a clear, straight photo of the whole DMC in good light, or type the marks below." });
+        setScan({
+          ok: false,
+          raw: r.rawText,
+          text: r.source === 'ai'
+            ? "We couldn't find marks on this photo. Take a clear, straight photo of the whole DMC, or type the marks below."
+            : "The free scanner couldn't read the marks on this photo. Retake it flat, straight and in good light (fill the screen with the marks table), or type the marks below. The AI scanner reads difficult photos much better — see GUIDE.md Part 11 to switch it on.",
+        });
         return;
       }
       const level = r.level === 'matric' || r.level === 'inter' ? r.level : tab;
@@ -290,12 +296,25 @@ export function AcademicRecord() {
             <Badge icon="assignment" size={44} tone="white" />
             <div className="grow"><h3>Scan your DMC with AI</h3><p className="muted small">Take or choose a clear photo of your marks certificate and the marks are filled in for you.</p></div>
           </div>
-          <label className={`btn btn-primary${scan?.busy ? ' disabled' : ''}`} style={{ cursor: scan?.busy ? 'wait' : 'pointer' }}>
-            <Icon name="search" size={20} />{scan?.busy ? 'Reading…' : 'Scan DMC Photo'}
-            <input type="file" accept="image/*" onChange={onScan} disabled={scan?.busy} hidden />
-          </label>
+          <div className="two-col">
+            <label className={`btn btn-primary${scan?.busy ? ' disabled' : ''}`}>
+              <Icon name="search" size={20} />{scan?.busy ? 'Reading…' : 'Take Photo'}
+              <input type="file" accept="image/*" capture="environment" onChange={onScan} disabled={scan?.busy} hidden />
+            </label>
+            <label className={`btn btn-secondary${scan?.busy ? ' disabled' : ''}`}>
+              <Icon name="add" size={20} />Upload Photo / PDF
+              <input type="file" accept="image/*,application/pdf" onChange={onScan} disabled={scan?.busy} hidden />
+            </label>
+          </div>
+          <p className="muted small">Tip: lay the DMC flat in good light, hold the phone straight above it so the whole marks table fills the screen, and avoid shadows and glare.</p>
           {scan?.busy && <Progress value={scan.progress || 10} />}
           {scan?.text && <p className="small" style={{ color: scan.ok === false ? '#D32F2F' : '#0D2B5E' }}>{scan.text}</p>}
+          {scan?.raw && (
+            <details className="small">
+              <summary>Show what the scanner could read</summary>
+              <pre style={{ whiteSpace: 'pre-wrap', fontSize: 11, maxHeight: 160, overflow: 'auto', background: '#fff', padding: 8, borderRadius: 8 }}>{scan.raw}</pre>
+            </details>
+          )}
         </div>
       )}
 

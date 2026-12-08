@@ -6,8 +6,15 @@ import { SUBJECT_ALIASES } from './recommend.js';
 const COMMON_MAX = [100, 75, 150, 200, 50, 60, 65, 85, 25];
 const GRAND_MAX = [1100, 1200, 1050, 1000, 550, 600, 525, 505, 850];
 
+// Fix common OCR mistakes inside numbers: O→0, l/I/|→1, S→5, B→8 when next to digits
+const fixDigits = (line) => line
+  .replace(/(?<=\d)[oO]|[oO](?=\d)/g, '0')
+  .replace(/(?<=\d)[lI|]|[lI|](?=\d)/g, '1')
+  .replace(/(?<=\d)S|S(?=\d)/g, '5')
+  .replace(/(?<=\d)B(?=\d)/g, '8');
+
 export function parseDmcText(text) {
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = text.split('\n').map((l) => fixDigits(l.trim())).filter(Boolean);
   const subjects = [];
   let totalObtained = null;
   let totalMax = null;
