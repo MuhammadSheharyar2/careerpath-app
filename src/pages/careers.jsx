@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { getStudentBundle, saveAssessment, useLoad } from '../lib/data';
-import { computeRecommendations, bestField, isAcademicComplete, isAssessmentComplete, isParentComplete, FIELDS } from '../lib/recommend';
+import { computeRecommendations, bestField, admissionText, isAcademicComplete, isAssessmentComplete, isParentComplete, FIELDS } from '../lib/recommend';
 import { Screen, Button, Chip, Icon, Badge, InfoBox, ErrorState, EmptyState, Skeleton, Field } from '../components/ui';
 
 // Loads everything needed and works out the recommendations
@@ -27,6 +27,19 @@ function NotReady({ data, studentId }) {
   );
 }
 
+// Green / amber / red line saying whether the student can get admission
+export function AdmissionLine({ c }) {
+  const text = admissionText(c);
+  if (!text) return null;
+  const ok = c.streamOk && c.admission?.status === 'yes';
+  const close = c.streamOk && c.admission?.status === 'close';
+  return (
+    <p className="small" style={{ fontWeight: 600, color: ok ? '#2E7D32' : close ? '#B45309' : '#D32F2F' }}>
+      {ok ? '✓ ' : close ? '≈ ' : '✗ '}{text}
+    </p>
+  );
+}
+
 export function CareerCard({ c, onClick, shown }) {
   return (
     <button type="button" className="card card-link" onClick={onClick}>
@@ -34,7 +47,8 @@ export function CareerCard({ c, onClick, shown }) {
         <Badge icon="work" size={44} />
         <div className="grow"><div className="card-title">{c.name}</div><div className="match">{shown ?? c.match}% match · {c.level}</div></div>
       </div>
-      <p className="muted">Why: {c.reasons[0]} {c.reasons[1]}</p>
+      <AdmissionLine c={c} />
+      <p className="muted">Why: {c.reasons.filter((r) => r !== admissionText(c)).slice(0, 2).join(' ')}</p>
       <span className="view-link">View Details <Icon name="chevron_right" size={20} /></span>
     </button>
   );
@@ -72,8 +86,12 @@ function BestFieldCard({ best, canChoose, onChoose }) {
       <span className="label-caps">Your best field</span>
       <div className="row">
         <Badge icon="check_circle" size={48} tone="white" />
-        <div className="grow"><h2>{best.label}</h2><div className="match">Top career: {best.career.name} · {best.career.match}% match</div></div>
+        <div className="grow"><h2>{best.label}</h2><div className="match">Recommended career: {best.career.name} · {best.career.match}% match</div></div>
       </div>
+      <AdmissionLine c={best.career} />
+      {best.skipped && (
+        <p className="small">{best.skipped.name} is your top interest in this field, but {admissionText(best.skipped)?.toLowerCase().replace(/.$/, '')}. {best.career.name} is recommended because you can get admission there.</p>
+      )}
       {best.runnerUp && (
         <p className="muted small">Ahead of {best.runnerUp.label} ({best.runnerUp.career.match}%){best.reasons.length ? ` because ${best.reasons.join(', ')}.` : '.'}</p>
       )}
@@ -172,6 +190,7 @@ export function Compare() {
 
   const rows = [
     ['Match', ready ? `${A.match}%` : '—', ready ? `${B.match}%` : '—'],
+    ['Admission', ready ? (admissionText(A) || '—') : '—', ready ? (admissionText(B) || '—') : '—'],
     ['Field', FIELDS[A.field], FIELDS[B.field]],
     ['Key subjects', A.key_subjects.join(', '), B.key_subjects.join(', ')],
     ['Skills', A.skills.slice(0, 3).join(', '), B.skills.slice(0, 3).join(', ')],

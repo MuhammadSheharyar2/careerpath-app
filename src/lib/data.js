@@ -52,11 +52,12 @@ export const getMockAttempts = (id) =>
 export const saveMockAttempt = (id, attempt) => run(supabase.from('mock_attempts').insert({ ...attempt, student_id: id }));
 
 export async function getStudentBundle(id) {
-  const [academic, assessment, parent, careers, cv] = await Promise.all([
+  const [academic, assessment, parent, careers, cv, universities] = await Promise.all([
     getAcademic(id), getAssessment(id), getParentResponse(id), getCareers(),
     getCv(id).catch(() => null), // CV is optional
+    getUniversities(),
   ]);
-  return { academic, assessment, parent, careers, cv };
+  return { academic, assessment, parent, careers, cv, universities };
 }
 
 // ---------- saved universities ----------

@@ -75,6 +75,16 @@ export const QUESTIONS = [
   { id: 'q10', text: 'What matters most to you in a future job?', options: [
     ['tech', 'Working with new technology'], ['engineering', 'Building real things'],
     ['medical', 'Helping people'], ['business', 'Earning well and growing wealth']] },
+  // Specialisation questions: each option points to one career, not a whole field
+  { id: 'q11', spec: true, text: 'Which of these would you enjoy the most as a job?', options: [
+    ['medicine', 'Treating patients as a doctor'], ['pharmacy', 'Making and testing medicines'],
+    ['software-engineering', 'Building apps and websites'], ['electrical-engineering', 'Designing electric circuits and power systems']] },
+  { id: 'q12', spec: true, text: 'Which task sounds the most interesting?', options: [
+    ['artificial-intelligence', 'Teaching computers to think (AI)'], ['computer-science', 'Solving coding and algorithm puzzles'],
+    ['mechanical-engineering', 'Designing engines and machines'], ['business-administration', 'Running and growing a company']] },
+  { id: 'q13', spec: true, text: 'Where would you rather spend your working day?', options: [
+    ['medicine', 'In a hospital with patients'], ['pharmacy', 'In a lab or pharmacy with medicines'],
+    ['accounting-finance', 'Working with money, accounts and investments'], ['software-engineering', 'In a software team building products']] },
 ];
 
 const num = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
@@ -100,80 +110,140 @@ export function levelFor(match) {
   return 'Possible option';
 }
 
+// Subjects a student must have studied for each field (checked only when subjects are entered)
+const REQUIRED = {
+  medical: { all: ['Biology'], text: 'Biology (FSc Pre-Medical)' },
+  engineering: { all: ['Physics', 'Mathematics'], text: 'Physics and Mathematics (FSc Pre-Engineering)' },
+  tech: { any: ['Mathematics', 'Computer Science'], text: 'Mathematics or Computer Science' },
+  business: {},
+};
+
+/** Universities offering this career's program, split by the student's chance of admission. */
+export function admissionFor(career, universities, studentPercent) {
+  const offering = (universities || []).filter((u) => u.programs.includes(career.program));
+  if (!offering.length) return { status: 'none', offering: 0, eligible: [], close: [], minNeeded: null };
+  const minNeeded = Math.min(...offering.map((u) => Number(u.min_merit) || 0));
+  if (studentPercent === null || studentPercent === undefined) return { status: 'unknown', offering: offering.length, eligible: [], close: [], minNeeded };
+  const eligible = offering.filter((u) => studentPercent >= Number(u.min_merit)).sort((x, y) => y.min_merit - x.min_merit);
+  const close = offering.filter((u) => studentPercent < Number(u.min_merit) && studentPercent >= Number(u.min_merit) - 5);
+  return { status: eligible.length ? 'yes' : close.length ? 'close' : 'no', offering: offering.length, eligible, close, minNeeded };
+}
+
+export function admissionText(c) {
+  const a = c.admission;
+  if (!a || a.status === 'none') return null;
+  if (!c.streamOk) return `Not possible: needs ${c.requiredText}.`;
+  if (a.status === 'yes') return `Admission possible at ${a.eligible.length} of ${a.offering} universities (e.g. ${a.eligible.slice(0, 3).map((u) => u.short_name).join(', ')}).`;
+  if (a.status === 'close') return `Close: ${a.close.length} universities need only a little more than your marks (lowest merit ${a.minNeeded}%).`;
+  if (a.status === 'no') return `Admission unlikely: needs at least ${a.minNeeded}% merit.`;
+  return null;
+}
+
 /**
- * Match score (0–100) for every career:
- *   35% academic marks (key subjects if entered, otherwise overall percentage)
- *   45% interests from the assessment answers
- *   20% parent questionnaire (preferred fields)
+ * Match score (0-100) for every career:
+ *   35% field interest (assessment questions 1-10)
+ *   10% specialisation (assessment questions 11-13 name single careers)
+ *   20% marks in the career's key subjects
+ *   25% chance of admission (marks vs. universities' minimum merit for the program)
+ *   10% parents' preferred fields
+ *   + up to 4 points from the CV, + 5 if the student picked this field in a tie-break.
+ * A career whose required subjects the student did not study (e.g. MBBS without Biology)
+ * gets no academic or admission points and its score is cut to 40%.
  */
-export function computeRecommendations({ academic, assessment, parent, careers, cv }) {
+export function computeRecommendations({ academic, assessment, parent, careers, cv, universities }) {
   const cvSignals = cv?.field_signals || {};
   const overall = overallPercent(academic);
-  const { tiebreak, ...rest } = assessment?.answers || {};
-  const answers = Object.values(rest);
+  const all = assessment?.answers || {};
+  const fieldAnswers = QUESTIONS.filter((q) => !q.spec).map((q) => all[q.id]).filter(Boolean);
+  const specAnswers = QUESTIONS.filter((q) => q.spec).map((q) => all[q.id]).filter(Boolean);
   const subjects = currentSubjects(academic).filter((s) => num(s.total) > 0 && num(s.obtained) !== null);
+  const knowStream = subjects.length >= 3;
   const parentFields = parent?.preferred_fields || [];
 
   return (careers || [])
     .map((c) => {
+      const req = REQUIRED[c.field] || {};
+      const names = subjects.map((s) => s.name);
+      const streamOk = !knowStream
+        || ((!req.all || req.all.every((n) => names.includes(n))) && (!req.any || req.any.some((n) => names.includes(n))));
+
       const keySubjects = subjects.filter((s) => c.key_subjects.includes(s.name));
       const weights = SUBJECT_WEIGHTS[c.slug] || {};
       const weightSum = keySubjects.reduce((sum, s) => sum + (weights[s.name] ?? 1), 0);
       const subjectAvg = keySubjects.length
         ? keySubjects.reduce((sum, s) => sum + (num(s.obtained) / num(s.total)) * 100 * (weights[s.name] ?? 1), 0) / weightSum
         : null;
-      const academicScore = subjectAvg ?? overall ?? 50;
-      const hits = answers.filter((a) => a === c.field).length;
-      const interest = answers.length ? (hits / answers.length) * 100 : 50;
+      const academicScore = streamOk ? (subjectAvg ?? overall ?? 50) : 0;
+
+      const hits = fieldAnswers.filter((a) => a === c.field).length;
+      const interest = fieldAnswers.length ? (hits / fieldAnswers.length) * 100 : 50;
+      const specHits = specAnswers.filter((a) => a === c.slug).length;
+      const specScore = specAnswers.length ? Math.min(100, specHits * 60) : 50;
+
+      const admission = admissionFor(c, universities, overall);
+      const admissionScore = !streamOk ? 0
+        : { yes: 100, close: 50, no: 0, unknown: 50, none: 30 }[admission.status];
+
       const parentLikes = parentFields.includes(c.field);
-      const parentScore = parentFields.length ? (parentLikes ? 100 : 30) : 50;
-      // A tie-break answer ("which of these two do you prefer?") adds 5 points to that field
-      const bonus = tiebreak === c.field ? 5 : 0;
-      // CV evidence (0-10 per field) adds up to 4 points
+      const parentScore = parentFields.length ? (parentLikes ? 100 : 0) : 50;
+      const bonus = all.tiebreak === c.field ? 5 : 0;
       const cvScore = Math.max(0, Math.min(10, Number(cvSignals[c.field]) || 0));
       const cvBonus = (cvScore / 10) * 4;
-      const exact = 0.35 * academicScore + 0.45 * interest + 0.2 * parentScore + bonus + cvBonus;
+
+      const raw = 0.35 * interest + 0.1 * specScore + 0.2 * academicScore + 0.25 * admissionScore + 0.1 * parentScore + bonus + cvBonus;
+      // Not studied the required subjects (e.g. MBBS without Biology): this career is not open to the student
+      const exact = streamOk ? raw : raw * 0.4;
       const match = Math.min(100, Math.round(exact));
 
-      const reasons = [
-        keySubjects.length
+      const item = { ...c, match, exact, level: streamOk ? levelFor(match) : "Not open to you", academicScore, interest, hits, specHits, parentLikes, admission, admissionScore, streamOk, requiredText: req.text };
+      const reasons = [];
+      const adm = admissionText(item);
+      if (adm) reasons.push(adm);
+      if (streamOk) {
+        reasons.push(keySubjects.length
           ? `Your ${keySubjects.map((s) => s.name).join(' & ')} marks average ${Math.round(academicScore)}%.`
-          : `Your overall marks are ${Math.round(academicScore)}%.`,
-        `${hits} of ${answers.length} assessment answers showed interest in ${FIELDS[c.field]}.`,
-        parentFields.length
-          ? parentLikes ? 'Your parents also prefer this field.' : "This is not one of your parents' preferred fields."
-          : 'Parent questionnaire not filled yet.',
-      ];
+          : `Your overall marks are ${Math.round(academicScore)}%.`);
+      }
+      reasons.push(`${hits} of ${fieldAnswers.length} assessment answers showed interest in ${FIELDS[c.field]}.`);
+      if (specHits) reasons.push(`You picked ${c.name} in ${specHits === 1 ? 'a specialisation question' : specHits + ' specialisation questions'}.`);
+      if (parentFields.length) reasons.push(parentLikes ? 'Your parents also prefer this field.' : "This is not one of your parents' preferred fields.");
       if (bonus) reasons.push('You chose this field when two fields were close.');
       if (cvScore >= 5) reasons.push('Your CV shows skills and activities related to this field.');
-      return { ...c, match, exact, level: levelFor(match), reasons, academicScore, interest, hits, parentLikes };
+      return { ...item, reasons };
     })
-    .sort((a, b) => b.exact - a.exact || b.academicScore - a.academicScore || b.interest - a.interest);
+    .sort((a, b) => b.exact - a.exact || b.admissionScore - a.admissionScore || b.academicScore - a.academicScore);
 }
 
 /**
- * Picks ONE best field (tech / engineering / medical / business) from the career scores.
- * Each field's score is its best career's score. If the top two fields are within
- * 3 points and the student hasn't chosen yet, `needsTiebreak` asks them to choose.
+ * Picks ONE best field from the career scores (a field's score = its best career's score).
+ * Within that field the recommended career is the highest-scoring one where admission is
+ * possible (e.g. Pharm-D instead of MBBS when MBBS merit is out of reach).
  */
 export function bestField(recs, answers = {}) {
   const byField = {};
   for (const r of recs) if (!byField[r.field] || r.exact > byField[r.field].exact) byField[r.field] = r;
-  const ranked = Object.values(byField).sort((a, b) => b.exact - a.exact || b.academicScore - a.academicScore || b.interest - a.interest);
+  const ranked = Object.values(byField).sort((a, b) => b.exact - a.exact || b.admissionScore - a.admissionScore);
   const [top, second] = ranked;
   if (!top) return null;
+  const inField = recs.filter((r) => r.field === top.field);
+  const reachable = inField.find((r) => r.streamOk && r.admission?.status === 'yes');
+  const career = reachable || top;
+  const skipped = reachable && reachable.slug !== top.slug ? top : null;
   const gap = second ? top.exact - second.exact : 100;
   const reasons = [];
   if (second) {
-    if (top.interest > second.interest) reasons.push(`more of your assessment answers (${top.hits}) pointed to ${FIELDS[top.field]} than to ${FIELDS[second.field]} (${second.hits})`);
-    if (top.academicScore > second.academicScore) reasons.push(`your marks in its key subjects are higher (${Math.round(top.academicScore)}% vs ${Math.round(second.academicScore)}%)`);
+    if (top.interest > second.interest) reasons.push(`more of your answers (${top.hits}) pointed to ${FIELDS[top.field]} than to ${FIELDS[second.field]} (${second.hits})`);
+    if (top.admissionScore > second.admissionScore) reasons.push('your marks give you a better chance of admission');
+    if (top.academicScore > second.academicScore) reasons.push(`your key-subject marks are higher (${Math.round(top.academicScore)}% vs ${Math.round(second.academicScore)}%)`);
     if (top.parentLikes && !second.parentLikes) reasons.push('your parents prefer it');
     if (answers.tiebreak === top.field) reasons.push('you chose it when the two fields were close');
   }
   return {
     field: top.field,
     label: FIELDS[top.field],
-    career: top,
+    career,
+    skipped,
+    admission: admissionText(career),
     runnerUp: second ? { field: second.field, label: FIELDS[second.field], career: second } : null,
     gap: Math.round(gap * 10) / 10,
     needsTiebreak: Boolean(second) && gap < 3 && !answers.tiebreak,
