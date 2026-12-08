@@ -127,6 +127,8 @@ const toForm = (v) => (v === null || v === undefined ? '' : String(v));
 const toNum = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 
 const LEVELS = { matric: 'Matric (SSC)', inter: 'Intermediate (HSSC)' };
+// Common extra subjects offered as one-tap suggestions
+const EXTRA_SUBJECTS = ['Tarjuma-tul-Quran', 'Statistics', 'Economics', 'Accounting', 'Business Mathematics', 'Principles of Commerce', 'Computer Studies', 'Geography', 'Psychology', 'Pashto'];
 
 // The subject rows for one level, filled with any saved marks
 const subjectRows = (saved, level) => {
@@ -159,7 +161,8 @@ export function AcademicRecord() {
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState(false);
   const [scan, setScan] = useState(null); // { busy, progress, ok, text }
-  const [newSubject, setNewSubject] = useState('');
+  const [newSub, setNewSub] = useState({ name: '', obtained: '', total: '100' });
+  const [addMsg, setAddMsg] = useState(null);
   const { loading, error, data, reload } = useLoad(() => (studentId ? getAcademic(studentId) : Promise.resolve(null)), [studentId]);
 
   useEffect(() => {
@@ -189,13 +192,27 @@ export function AcademicRecord() {
   const setSubject = (i, k, v) => setForm((f) => ({
     ...f, [tab]: { ...f[tab], subjects: f[tab].subjects.map((s, j) => (j === i ? { ...s, [k]: digits(v) } : s)) },
   }));
+  // Add an extra subject (with its marks) to the current level
   const addSubject = (e) => {
     e.preventDefault();
-    const name = newSubject.trim().replace(/\b\w/g, (c) => c.toUpperCase());
-    if (!name || cur.subjects.some((s) => s.name.toLowerCase() === name.toLowerCase())) return;
-    setForm((f) => ({ ...f, [tab]: { ...f[tab], subjects: [...f[tab].subjects, { name, obtained: '', total: '100' }] } }));
-    setNewSubject('');
+    const name = newSub.name.trim().replace(/\s+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    if (!name) { setAddMsg({ ok: false, text: 'Type the subject name first.' }); return; }
+    if (newSub.total === '' || Number(newSub.total) <= 0) { setAddMsg({ ok: false, text: 'Enter the total marks for this subject (e.g. 100).' }); return; }
+    if (newSub.obtained !== '' && Number(newSub.obtained) > Number(newSub.total)) { setAddMsg({ ok: false, text: 'Obtained marks cannot be more than total marks.' }); return; }
+    const existing = cur.subjects.findIndex((s) => s.name.toLowerCase() === name.toLowerCase());
+    setForm((f) => {
+      const rows = f[tab].subjects.map((s) => ({ ...s }));
+      if (existing >= 0) rows[existing] = { ...rows[existing], obtained: newSub.obtained || rows[existing].obtained, total: newSub.total };
+      else rows.push({ name, obtained: newSub.obtained, total: newSub.total });
+      return { ...f, [tab]: { ...f[tab], subjects: rows } };
+    });
+    let text = `${name} added to ${LEVELS[tab]}.`;
+    if (existing >= 0) text = `${name} was already in the list, so its marks were updated.`;
+    else if (newSub.obtained === '') text = `${name} added. Enter its obtained marks in the table above, otherwise it will not be saved.`;
+    setAddMsg({ ok: true, text });
+    setNewSub({ name: '', obtained: '', total: '100' });
   };
+  const removeSubject = (i) => setForm((f) => ({ ...f, [tab]: { ...f[tab], subjects: f[tab].subjects.filter((_, j) => j !== i) } }));
 
   // AI: read marks from a photo of the DMC
   const onScan = async (e) => {
@@ -344,7 +361,12 @@ export function AcademicRecord() {
           <tbody>
             {cur.subjects.map((s, i) => (
               <tr key={s.name}>
-                <td style={{ paddingTop: 14 }}>{s.name}</td>
+                <td style={{ paddingTop: 14 }}>
+                  {s.name}
+                  {!readOnly && !DEFAULT_SUBJECTS.includes(s.name) && (
+                    <button type="button" className="link-btn" style={{ color: '#D32F2F', marginLeft: 6, fontSize: 12 }} onClick={() => removeSubject(i)} aria-label={`Remove ${s.name}`}>✕</button>
+                  )}
+                </td>
                 <td style={{ textAlign: 'center' }}><input className={bad(s.obtained, s.total) ? 'bad' : ''} inputMode="numeric" value={s.obtained} onChange={(e) => setSubject(i, 'obtained', e.target.value)} placeholder="—" disabled={readOnly} aria-label={`${s.name} obtained`} /></td>
                 <td style={{ textAlign: 'center' }}><input inputMode="numeric" value={s.total} onChange={(e) => setSubject(i, 'total', e.target.value)} disabled={readOnly} aria-label={`${s.name} total`} /></td>
               </tr>
@@ -359,9 +381,20 @@ export function AcademicRecord() {
           </tbody>
         </table>
         {!readOnly && (
-          <form className="row" style={{ padding: '8px 0' }} onSubmit={addSubject}>
-            <div className="grow"><Field><input value={newSubject} onChange={(e) => setNewSubject(e.target.value)} placeholder="Add another subject" aria-label="New subject name" /></Field></div>
-            <Button type="submit" variant="secondary" className="btn-small" disabled={!newSubject.trim()}><Icon name="add" size={16} />Add</Button>
+          <form className="stack-sm" style={{ padding: '12px 0 8px', borderTop: '1px solid rgba(95,107,122,.15)', marginTop: 4 }} onSubmit={addSubject}>
+            <h3>Add an extra subject</h3>
+            <div className="row-wrap">
+              {EXTRA_SUBJECTS.filter((x) => !cur.subjects.some((s) => s.name === x)).map((x) => (
+                <Chip key={x} selected={newSub.name === x} onClick={() => { setNewSub({ ...newSub, name: x }); setAddMsg(null); }}>{x}</Chip>
+              ))}
+            </div>
+            <Field label="Subject name"><input value={newSub.name} onChange={(e) => { setNewSub({ ...newSub, name: e.target.value }); setAddMsg(null); }} placeholder="e.g. Statistics" aria-label="New subject name" /></Field>
+            <div className="two-col">
+              <Field label="Obtained"><input inputMode="numeric" value={newSub.obtained} onChange={(e) => setNewSub({ ...newSub, obtained: digits(e.target.value) })} placeholder="e.g. 78" aria-label="New subject obtained marks" /></Field>
+              <Field label="Total"><input inputMode="numeric" value={newSub.total} onChange={(e) => setNewSub({ ...newSub, total: digits(e.target.value) })} placeholder="100" aria-label="New subject total marks" /></Field>
+            </div>
+            {addMsg && <p className="small" style={{ color: addMsg.ok ? '#2E7D32' : '#D32F2F' }}>{addMsg.text}</p>}
+            <Button type="submit" variant="secondary"><Icon name="add" size={18} />Add Subject</Button>
           </form>
         )}
       </div>
