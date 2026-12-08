@@ -1,23 +1,25 @@
 // University Suggestions, University Details, Saved Universities (Figma 11, 12, 17)
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Browser } from '@capacitor/browser';
 import { useAuth } from '../lib/auth';
-import { getUniversities, getCareers, getAcademic, getParentResponse, getSavedIds, setSaved, useLoad } from '../lib/data';
-import { overallPercent, eligibility, formatPKR, FIELDS } from '../lib/recommend';
+import { getUniversities, getCareers, getStudentBundle, getSavedIds, setSaved, useLoad } from '../lib/data';
+import { overallPercent, eligibility, formatPKR, FIELDS, computeRecommendations, bestField, isAcademicComplete, isAssessmentComplete } from '../lib/recommend';
 import { isNative } from '../lib/supabase';
 import { Screen, Button, Chip, Icon, Badge, InfoBox, ErrorState, EmptyState, Skeleton, Field } from '../components/ui';
 
 async function loadUniData(studentId, role) {
-  const [unis, careers, academic, parent, saved] = await Promise.all([
+  const [unis, careers, bundle, saved] = await Promise.all([
     getUniversities(),
     getCareers(),
-    studentId ? getAcademic(studentId) : null,
-    studentId ? getParentResponse(studentId) : null,
+    studentId ? getStudentBundle(studentId) : null,
     studentId && role === 'student' ? getSavedIds(studentId) : [],
   ]);
   const programField = Object.fromEntries(careers.map((c) => [c.program, c.field]));
-  return { unis, careers, programField, percent: overallPercent(academic), parent, saved };
+  // The student's best field from the career recommendations (null until academic record + assessment are done)
+  const ready = bundle && isAcademicComplete(bundle.academic) && isAssessmentComplete(bundle.assessment);
+  const best = ready ? bestField(computeRecommendations(bundle), bundle.assessment.answers) : null;
+  return { unis, careers, programField, best, percent: overallPercent(bundle?.academic), parent: bundle?.parent, saved };
 }
 
 function Eligibility({ uni, percent }) {
@@ -25,7 +27,7 @@ function Eligibility({ uni, percent }) {
   return e ? <span className={`pill pill-${e.key}`}>{e.label}</span> : null;
 }
 
-export function UniversityCard({ u, percent, onClick }) {
+export function UniversityCard({ u, percent, onClick, programs }) {
   return (
     <button type="button" className="card card-link" onClick={onClick}>
       <div className="row">
@@ -36,7 +38,7 @@ export function UniversityCard({ u, percent, onClick }) {
         </div>
       </div>
       <p style={{ fontSize: 14 }}>{formatPKR(u.fee_per_year)}/yr · Min merit {u.min_merit ?? '—'}%</p>
-      <p className="muted small">Programs: {u.programs.join(', ')}</p>
+      <p className="muted small">Programs: {(programs || u.programs).join(', ')}</p>
       <span className="view-link">View Details <Icon name="chevron_right" size={20} /></span>
     </button>
   );
@@ -53,7 +55,17 @@ export function Universities() {
   const [search, setSearch] = useState('');
   const [city, setCity] = useState('');
   const [program, setProgram] = useState(params.get('program') || '');
-  const [field, setField] = useState(params.get('field') || '');
+  const [field, setFieldState] = useState(params.get('field') || '');
+  const fieldChosen = useRef(Boolean(params.get('field')));
+  const setField = (f) => { fieldChosen.current = true; setFieldState(f); };
+
+  // Show only universities of the recommended field (e.g. Medical -> medical universities)
+  useEffect(() => {
+    if (!data || fieldChosen.current) return;
+    const fromProgram = params.get('program') && data.programField[params.get('program')];
+    const f = fromProgram || data.best?.field;
+    if (f) setFieldState(f);
+  }, [data, params]);
   const [fee, setFee] = useState('');
   const [eligibleOnly, setEligibleOnly] = useState(false);
   const [showFilters, setShowFilters] = useState(Boolean(params.get('program')));
@@ -66,6 +78,7 @@ export function Universities() {
       .filter((u) => !city || u.city === city)
       .filter((u) => !program || u.programs.includes(program))
       .filter((u) => !field || u.programs.some((p) => data.programField[p] === field))
+      .map((u) => ({ ...u, shown: field ? u.programs.filter((p) => data.programField[p] === field) : u.programs }))
       .filter((u) => !fee || (u.fee_per_year ?? 0) <= Number(fee))
       .filter((u) => !eligibleOnly || eligibility(u, data.percent)?.key === 'ok')
       .sort((x, y) => (data.parent?.preferred_city === y.city) - (data.parent?.preferred_city === x.city));
@@ -76,7 +89,7 @@ export function Universities() {
   else if (loading) body = <Skeleton cards={3} message="Finding universities that match your record…" />;
   else {
     const cities = [...new Set(data.unis.map((u) => u.city))].sort();
-    const programs = [...new Set(data.careers.map((c) => c.program))];
+    const programs = [...new Set(data.careers.filter((c) => !field || c.field === field).map((c) => c.program))];
     body = (
       <>
         <div className="row">
@@ -101,6 +114,9 @@ export function Universities() {
           <Chip selected={!field} onClick={() => setField('')}>All fields</Chip>
           {Object.entries(FIELDS).map(([k, l]) => <Chip key={k} selected={field === k} onClick={() => setField(field === k ? '' : k)}>{l}</Chip>)}
         </div>
+        {data.best && field === data.best.field && (
+          <InfoBox icon="check_circle">Showing <b>{FIELDS[field]}</b> universities because it is your best field (top career: {data.best.career.name}). Tap "All fields" to see every university.</InfoBox>
+        )}
         <p className="muted small">{list.length} of {data.unis.length} universities</p>
         <div className="row-wrap">
           {city && <Chip selected onClick={() => setCity('')}>{city} ✕</Chip>}
@@ -111,7 +127,7 @@ export function Universities() {
         {list.length === 0 ? (
           <EmptyState icon="search" title="No universities match" text="Try removing some filters." action="Clear filters" onAction={() => { setCity(''); setProgram(''); setFee(''); setEligibleOnly(false); setSearch(''); setField(''); }} />
         ) : (
-          list.map((u) => <UniversityCard key={u.id} u={u} percent={data.percent} onClick={() => navigate(`/universities/${u.id}`)} />)
+          list.map((u) => <UniversityCard key={u.id} u={u} programs={u.shown} percent={data.percent} onClick={() => navigate(`/universities/${u.id}`)} />)
         )}
         <p className="muted small center-text">Fee and merit values are sample data. Always check the university website.</p>
       </>
