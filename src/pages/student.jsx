@@ -150,6 +150,16 @@ const GROUPS = {
 };
 const groupOf = (level, key) => GROUPS[level].find((g) => g.key === key);
 
+// Intermediate can be 1st year only (Part-I, out of 550) or both years (out of 1100)
+const PARTS = { part1: '1st year only (Part-I)', full: 'Both years (Part-I + II)' };
+const schemeFor = (level, key, part) => {
+  const subjects = groupOf(level, key).subjects;
+  if (level !== 'inter' || part !== 'part1') return subjects;
+  // Part-I: English 100, Urdu 100, Islamiyat 50 + three group subjects of 100 = 550 (Pakistan Studies is in Part-II)
+  return subjects.filter((s) => s.name !== 'Pakistan Studies')
+    .map((s) => ({ ...s, total: s.name === 'Islamiyat' ? 50 : s.total / 2 }));
+};
+
 // Work out the group from subject names (for saved records and scanned DMCs)
 const inferGroup = (level, names) => {
   const has = (n) => names.includes(n);
@@ -162,9 +172,8 @@ const inferGroup = (level, names) => {
 };
 
 // Rows for a group: its subjects (keeping marks already typed) + any extra subjects with marks
-const rowsForGroup = (level, key, oldRows = []) => {
-  const g = groupOf(level, key);
-  const rows = g.subjects.map((s) => {
+const rowsForGroup = (level, key, oldRows = [], part = 'full') => {
+  const rows = schemeFor(level, key, part).map((s) => {
     const old = oldRows.find((o) => o.name === s.name);
     return { name: s.name, kind: s.kind, obtained: old?.obtained ?? '', total: String(s.total) };
   });
@@ -180,16 +189,16 @@ const otherGroupFor = (level, key, name) => GROUPS[level].find((g) => g.key !== 
   && !(groupOf(level, key)?.subjects || []).some((s) => s.name.toLowerCase() === name.toLowerCase()));
 
 // The subject rows for one level, filled with any saved marks
-const levelForm = (saved, level) => {
+const levelForm = (saved, level, savedTotal) => {
   const mine = saved.filter((s) => (s.level || 'matric') === level)
     .map((s) => ({ name: s.name, obtained: toForm(s.obtained), total: toForm(s.total) }));
+  // Inter saved out of ~550, or without Pakistan Studies -> 1st year only
+  const part = level === 'inter' && (Number(savedTotal) && Number(savedTotal) <= 600
+    || (mine.length && !mine.some((s) => s.name === 'Pakistan Studies'))) ? 'part1' : level === 'inter' && mine.length ? 'full' : 'part1';
   const group = inferGroup(level, mine.map((s) => s.name));
-  if (group) return { group, subjects: rowsForGroup(level, group, mine) };
-  const names = [...new Set([...DEFAULT_SUBJECTS, ...mine.map((s) => s.name)])];
-  return {
-    group: null,
-    subjects: names.map((name) => mine.find((x) => x.name === name) || { name, obtained: '', total: '100' }),
-  };
+  if (group) return { group, part, subjects: rowsForGroup(level, group, mine, part) };
+  // No group yet: show no subjects until the student chooses one
+  return { group: null, part, subjects: mine.filter((s) => s.obtained !== '') };
 };
 
 // Totals for one level. With a group the total is fixed by the group (e.g. 1100) straight away.
@@ -237,8 +246,8 @@ export function AcademicRecord() {
     const r = data || {};
     const saved = r.subjects || [];
     setForm({
-      matric: { obtained: toForm(r.matric_obtained), total: toForm(r.matric_total ?? 1100), ...levelForm(saved, 'matric') },
-      inter: { obtained: toForm(r.inter_obtained), total: toForm(r.inter_total ?? 1100), ...levelForm(saved, 'inter') },
+      matric: { obtained: toForm(r.matric_obtained), total: toForm(r.matric_total ?? 1100), ...levelForm(saved, 'matric', r.matric_total) },
+      inter: { obtained: toForm(r.inter_obtained), total: toForm(r.inter_total ?? 1100), ...levelForm(saved, 'inter', r.inter_total) },
     });
     if (r.inter_obtained !== null && r.inter_obtained !== undefined) setTab('inter');
   }, [loading, error, data]);
@@ -252,11 +261,14 @@ export function AcademicRecord() {
   const sum = levelTotals(cur);
   const shownObtained = sum?.filledAny ? String(sum.obtained) : cur.group ? '' : cur.obtained;
   const shownTotal = sum ? String(sum.total) : cur.total;
-  const chooseGroup = (key) => setForm((f) => ({ ...f, [tab]: { ...f[tab], group: key, subjects: rowsForGroup(tab, key, f[tab].subjects) } }));
+  const chooseGroup = (key) => setForm((f) => ({ ...f, [tab]: { ...f[tab], group: key, subjects: rowsForGroup(tab, key, f[tab].subjects, f[tab].part) } }));
+  const choosePart = (part) => setForm((f) => ({
+    // Part-I and full-year marks are out of different totals, so the subject marks start empty again
+    ...f, inter: { ...f.inter, part, subjects: f.inter.group ? rowsForGroup('inter', f.inter.group, f.inter.subjects.map((s) => (s.kind === 'extra' ? s : { ...s, obtained: '' })), part) : f.inter.subjects },
+  }));
   const pctNow = percent(shownObtained, shownTotal);
   const bad = (o, t) => o !== '' && t !== '' && Number(o) > Number(t);
 
-  const setLevel = (k, v) => setForm((f) => ({ ...f, [tab]: { ...f[tab], [k]: digits(v) } }));
   const setSubject = (i, k, v) => setForm((f) => ({
     ...f, [tab]: { ...f[tab], subjects: f[tab].subjects.map((s, j) => (j === i ? { ...s, [k]: digits(v) } : s)) },
   }));
@@ -305,8 +317,13 @@ export function AcademicRecord() {
       setForm((f) => {
         let base = f[level];
         // No group chosen yet? Work it out from the scanned subjects (e.g. Biology -> Pre-Medical)
+        // Inter DMC with ~1100 total or 200-mark subjects = both years; otherwise 1st year only
+        if (level === 'inter') {
+          const part = (r.total_max || 0) > 700 || r.subjects.some((s) => s.total >= 150) ? 'full' : 'part1';
+          if (part !== base.part) base = { ...base, part, subjects: base.group ? rowsForGroup(level, base.group, base.subjects, part) : base.subjects };
+        }
         const guessed = !base.group && inferGroup(level, r.subjects.map((s) => s.name));
-        if (guessed) base = { ...base, group: guessed, subjects: rowsForGroup(level, guessed, base.subjects) };
+        if (guessed) base = { ...base, group: guessed, subjects: rowsForGroup(level, guessed, base.subjects, base.part) };
         const rows = base.subjects.map((s) => ({ ...s }));
         for (const sub of r.subjects) {
           const row = rows.find((s) => s.name.toLowerCase() === sub.name.toLowerCase());
@@ -423,8 +440,21 @@ export function AcademicRecord() {
       <div className="row-wrap">
         {Object.entries(LEVELS).map(([k, l]) => <Chip key={k} selected={tab === k} onClick={() => setTab(k)}>{l}</Chip>)}
       </div>
+      {tab === 'inter' && (
+        <InfoBox icon="error">
+          Fill Intermediate (HSSC) only if you have already given your <b>1st-year (Part-I)</b> exam. If you have only passed Matric, leave this part empty — your Matric marks are enough.
+        </InfoBox>
+      )}
       <div className="card">
         <h2>{tab === 'matric' ? 'Matric' : 'Intermediate'} — your group</h2>
+        {tab === 'inter' && (
+          <div className="stack-sm">
+            <span className="field-label">Which result do you have?</span>
+            <div className="row-wrap">
+              {Object.entries(PARTS).map(([k, l]) => <Chip key={k} selected={cur.part === k} onClick={() => !readOnly && choosePart(k)}>{l}</Chip>)}
+            </div>
+          </div>
+        )}
         <div className="row-wrap">
           {GROUPS[tab].map((g) => (
             <Chip key={g.key} selected={cur.group === g.key} onClick={() => !readOnly && chooseGroup(g.key)}>{g.label}</Chip>
@@ -432,24 +462,15 @@ export function AcademicRecord() {
         </div>
         <p className="muted small">
           {cur.group
-            ? `${groupOf(tab, cur.group).label}: compulsory and group subjects are listed below and the total is set to ${shownTotal}.`
+            ? `${groupOf(tab, cur.group).label}: your subjects are listed below. Total marks: ${shownTotal}.`
             : 'Choose your group to load your subjects and total marks automatically.'}
         </p>
-        <h3>Total marks</h3>
-        <div className="two-col">
-          <Field label="Obtained marks" error={bad(shownObtained, shownTotal) ? 'More than total' : ''}>
-            <input inputMode="numeric" value={shownObtained} onChange={(e) => setLevel('obtained', e.target.value)} placeholder={cur.group ? 'From subjects' : 'e.g. 850'} disabled={readOnly} readOnly={Boolean(sum) || Boolean(cur.group)} />
-          </Field>
-          <Field label="Total marks">
-            <input inputMode="numeric" value={shownTotal} onChange={(e) => setLevel('total', e.target.value)} placeholder="1100" disabled={readOnly} readOnly={Boolean(sum) || Boolean(cur.group)} />
-          </Field>
-        </div>
-        <div className="row"><Progress value={sum?.filledAny ? (pctNow || 0) : 0} /><b className="match">{sum?.filledAny && pctNow !== null ? `${pctNow}%` : '—'}</b></div>
-        <p className="muted small">
-          {sum?.filledAny ? `✓ Obtained marks added up automatically from ${sum.count} subject${sum.count === 1 ? '' : 's'} below.` : 'Enter each subject’s marks below; the obtained total is added up automatically.'}
-        </p>
+        {cur.group && (
+          <div className="row"><Progress value={sum?.filledAny ? (pctNow || 0) : 0} /><b className="match">{sum?.filledAny && pctNow !== null ? `${pctNow}%` : '—'}</b></div>
+        )}
       </div>
 
+      {(cur.group || cur.subjects.length > 0) && (<>
       <h2>Subject-wise marks</h2>
       <div className="card flat" style={{ padding: '8px 16px' }}>
         <table className="table">
@@ -497,7 +518,8 @@ export function AcademicRecord() {
           </form>
         )}
       </div>
-      <InfoBox>Leave a subject empty if you did not study it. Your academic performance helps us suggest suitable career options.</InfoBox>
+      </>)}
+      <InfoBox>Your academic performance helps us suggest suitable career options.</InfoBox>
       {saveError && <InfoBox icon="error" tone="error">{saveError}</InfoBox>}
       {!readOnly && <Button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save & Continue'}</Button>}
     </Screen>
