@@ -10,6 +10,7 @@ import {
 import { matchesUniversity, searchRank } from '../lib/search';
 import { isNative } from '../lib/supabase';
 import { Screen, Button, Chip, Icon, Badge, InfoBox, ErrorState, EmptyState, Skeleton, Field, Tabs, ProgressRing, useUI } from '../components/ui';
+import { UniMonogram } from '../components/art';
 
 async function loadUniData(studentId, role) {
   const [unis, careers, bundle, saved] = await Promise.all([
@@ -40,12 +41,15 @@ export function UniversityCard({ u, percent, onClick, programs, score }) {
   return (
     <button type="button" className="card card-link" onClick={onClick}>
       <div className="row row-top">
-        {score ? <ProgressRing value={score.score} size={52} stroke={5} /> : <Badge icon="account_balance" size={44} />}
+        <UniMonogram name={u.name} short={u.short_name} size={48} />
         <div className="grow stack-sm" style={{ gap: 2 }}>
           <span className="card-title">{u.short_name}</span>
           <span className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</span>
         </div>
-        <EligPill e={e} />
+        <div className="stack-sm" style={{ alignItems: 'flex-end', gap: 4 }}>
+          <EligPill e={e} />
+          {score && <span className="fit-score" title="Fit score out of 100 (see How scoring works)"><b>{score.score}</b>/100 fit</span>}
+        </div>
       </div>
       <div className="row-wrap small muted" style={{ gap: 12 }}>
         <span className="row" style={{ gap: 4 }}><Icon name="location_on" size={14} />{u.city}</span>

@@ -7,6 +7,7 @@ import {
   Bookmark, BookmarkCheck, Plus, Pencil, Trash2, Link2, CircleHelp, ExternalLink, Menu, X, TrendingUp, Lightbulb, Target,
   ListChecks, Sparkles, ShieldCheck, Info, TriangleAlert, Upload, Camera, FileText, Award, BookOpen, Route, BarChart3,
   RefreshCw, Copy, Check, Clock, Wallet, Star, Heart, Calculator, Activity, KeyRound, Mail, Lock, Layers, Scale, ChevronDown,
+  ScanLine, ImageIcon,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 
@@ -21,7 +22,7 @@ const ICONS = {
   sparkles: Sparkles, shield: ShieldCheck, info: Info, warning: TriangleAlert, upload: Upload, camera: Camera, file: FileText,
   award: Award, book: BookOpen, route: Route, chart: BarChart3, refresh: RefreshCw, copy: Copy, check: Check, clock: Clock,
   wallet: Wallet, star: Star, heart: Heart, calculator: Calculator, activity: Activity, key: KeyRound, mail: Mail, lock: Lock,
-  layers: Layers, scale: Scale, compass: Compass,
+  layers: Layers, scale: Scale, compass: Compass, scan: ScanLine, image: ImageIcon, description: FileText,
 };
 
 export function Icon({ name, size = 20, color = 'currentColor', style, strokeWidth = 2 }) {

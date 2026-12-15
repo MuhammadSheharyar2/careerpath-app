@@ -1,33 +1,126 @@
 // Reading documents (DMC, CV, old test results) from a photo or PDF.
-// 1st choice: Claude vision via our /api/scan server function (accurate).
-// Fallback: free OCR on the device (Tesseract.js) when the AI isn't set up (photos only).
+// 1st choice: Claude vision via our /api/scan server function (only when ANTHROPIC_API_KEY is set on the server).
+// Otherwise: free OCR on the device (Tesseract.js) with photo clean-up (see imageProc.js) and a
+// position-based DMC parser (see dmcParse.js) that never invents marks.
 import { supabase, isNative } from './supabase';
-import { parseDmcText, parseCvText, parseTestText } from './scanParse';
+import { parseCvText, parseTestText } from './scanParse';
+import { parseDmcWords, resultScore, linesFromWords } from './dmcParse';
+import {
+  toGray, photoStats, blurScore, stretch, sharpen, adaptiveThreshold, estimateSkew, looksSideways, findPaper, assessQuality,
+} from './imageProc';
 
 const API = isNative ? `${import.meta.env.VITE_SITE_URL || ''}/api/scan` : '/api/scan';
-const PARSERS = { dmc: parseDmcText, cv: parseCvText, test: parseTestText };
 const MAX_PDF = 4 * 1024 * 1024;
 
-// Shrink photos (max 1600px, JPEG) so they upload fast and stay under size limits
-async function compressImage(file, maxSide = 1600) {
+// ---------------------------------------------------------------- canvas helpers
+const loadImage = (file) => new Promise((resolve, reject) => {
   const url = URL.createObjectURL(file);
+  const i = new Image();
+  i.onload = () => resolve({ img: i, url });
+  i.onerror = () => { URL.revokeObjectURL(url); reject(new Error('This image format cannot be opened (for example HEIC). Use the camera button, or a JPG/PNG image.')); };
+  i.src = url;
+});
+
+const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+
+function drawScaled(src, maxSide, minWidth = 0) {
+  const sw = src.width; const sh = src.height;
+  let scale = Math.min(1, maxSide / Math.max(sw, sh));
+  if (minWidth && sw * scale < minWidth) scale = Math.min(2.5, minWidth / sw); // upscale small images for OCR
+  const c = canvasOf(sw * scale, sh * scale);
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
+const grayOf = (c) => ({ gray: toGray(c.getContext('2d').getImageData(0, 0, c.width, c.height).data, c.width, c.height), w: c.width, h: c.height });
+
+function grayToCanvas(gray, w, h) {
+  const c = canvasOf(w, h);
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(w, h);
+  for (let i = 0, j = 0; j < gray.length; i += 4, j += 1) { img.data[i] = gray[j]; img.data[i + 1] = gray[j]; img.data[i + 2] = gray[j]; img.data[i + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+// Rotate by any angle on a white background (degrees, clockwise)
+function rotate(src, deg) {
+  if (!deg) return src;
+  const r = (deg * Math.PI) / 180;
+  const w = Math.abs(src.width * Math.cos(r)) + Math.abs(src.height * Math.sin(r));
+  const h = Math.abs(src.width * Math.sin(r)) + Math.abs(src.height * Math.cos(r));
+  const c = canvasOf(w, h);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.translate(c.width / 2, c.height / 2); ctx.rotate(r);
+  ctx.drawImage(src, -src.width / 2, -src.height / 2);
+  return c;
+}
+
+function crop(src, box) {
+  if (!box) return src;
+  const c = canvasOf(box.w, box.h);
+  c.getContext('2d').drawImage(src, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+  return c;
+}
+
+// ---------------------------------------------------------------- photo analysis + clean-up
+/**
+ * Looks at the photo once (on a ~1000 px copy): quality, page position, sideways or tilted.
+ * Then builds the versions the OCR will try. The original file is never changed.
+ */
+export async function prepareDmcImage(file) {
+  const { img, url } = await loadImage(file);
   try {
-    const img = await new Promise((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error('This photo format cannot be opened (for example HEIC). Take the photo again with the Take Photo button, or use a JPG/PNG image.'));
-      i.src = url;
-    });
-    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(img.width * scale);
-    canvas.height = Math.round(img.height * scale);
-    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-    return { dataUrl, base64: dataUrl.split(',')[1], mediaType: 'image/jpeg' };
+    const small = drawScaled(img, 1000);
+    const { gray, w, h } = grayOf(small);
+    const stats = photoStats(gray, w, h);
+    const blur = blurScore(gray, w, h);
+    const quality = { ...assessQuality({ ...stats, blur, width: img.naturalWidth, height: img.naturalHeight }), blur: Math.round(blur), width: img.naturalWidth, height: img.naturalHeight };
+
+    // page boundary (scaled back to the full image later)
+    const paper = findPaper(gray, w, h);
+    const bin = adaptiveThreshold(gray, w, h);
+    const sideways = looksSideways(bin, w, h);
+    // skew is measured after turning a sideways page upright
+    let skew = 0;
+    {
+      const upright = sideways ? rotate(grayToCanvas(bin, w, h), 90) : null;
+      if (upright) { const u = grayOf(upright); skew = estimateSkew(u.gray.map((v) => (v < 128 ? 0 : 255)), u.w, u.h); } else skew = estimateSkew(bin, w, h);
+    }
+
+    // working copy: crop to the page, turn upright, straighten
+    const full = drawScaled(img, 2400);
+    const k = full.width / w;
+    const box = paper ? { x: paper.x * k, y: paper.y * k, w: paper.w * k, h: paper.h * k } : null;
+    let base = crop(full, box);
+    if (sideways) base = rotate(base, 90);
+    if (Math.abs(skew) >= 0.4) base = rotate(base, -skew);
+    base = drawScaled(base, 2600, 1700);
+
+    const g = grayOf(base);
+    const enhanced = sharpen(stretch(g.gray), g.w, g.h, 0.7);
+    const variants = [
+      { key: 'enhanced', label: 'Greyscale, contrast and sharpening', canvas: grayToCanvas(enhanced, g.w, g.h) },
+      { key: 'bw', label: 'Shadow removal (adaptive black & white)', canvas: grayToCanvas(adaptiveThreshold(stretch(g.gray), g.w, g.h), g.w, g.h) },
+      { key: 'original', label: 'Original colours (straightened)', canvas: base },
+    ];
+    return { quality, geometry: { cropped: Boolean(box), sideways, skew }, variants };
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+// ---------------------------------------------------------------- AI (server) reading
+async function compressForUpload(file, maxSide = 1600) {
+  const { img, url } = await loadImage(file);
+  try {
+    const c = drawScaled(img, maxSide);
+    const dataUrl = c.toDataURL('image/jpeg', 0.88);
+    return { base64: dataUrl.split(',')[1], mediaType: 'image/jpeg' };
+  } finally { URL.revokeObjectURL(url); }
 }
 
 const readPdf = (file) => new Promise((resolve, reject) => {
@@ -40,155 +133,178 @@ const readPdf = (file) => new Promise((resolve, reject) => {
 
 async function readWithAI(kind, doc) {
   const { data } = await supabase.auth.getSession();
-  const res = await fetch(API, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token || ''}` },
-    body: JSON.stringify({ kind, file: doc.base64, media_type: doc.mediaType }),
-  });
+  let res;
+  try {
+    res = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token || ''}` },
+      body: JSON.stringify({ kind, file: doc.base64, media_type: doc.mediaType }),
+    });
+  } catch { return null; } // offline / server unreachable -> on-device OCR
   const body = await res.json().catch(() => ({}));
-  if (res.status === 503 || res.status === 404) return null; // AI not set up -> free OCR
+  if (res.status === 503 || res.status === 404) return null; // AI not set up -> on-device OCR
   if (!res.ok) throw new Error(body.error || 'Could not read the file.');
   return body;
 }
 
-// Make a phone photo easier for OCR: enlarge to ~2000px wide, grey, stretch contrast
-async function prepareForOcr(dataUrl) {
-  const img = await new Promise((resolve, reject) => {
-    const i = new Image();
-    i.onload = () => resolve(i);
-    i.onerror = reject;
-    i.src = dataUrl;
-  });
-  const scale = Math.min(2.5, Math.max(1, 2000 / img.width));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(img.width * scale);
-  canvas.height = Math.round(img.height * scale);
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const px = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const d = px.data;
-  const hist = new Array(256).fill(0);
-  for (let i = 0; i < d.length; i += 4) {
-    const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
-    d[i] = g;
-    hist[g] += 1;
-  }
-  // ignore the darkest/brightest 1% when stretching contrast
-  const total = d.length / 4;
-  let lo = 0; let hi = 255; let acc = 0;
-  while (lo < 255 && (acc += hist[lo]) < total * 0.01) lo += 1;
-  acc = 0;
-  while (hi > 0 && (acc += hist[hi]) < total * 0.01) hi -= 1;
-  const range = Math.max(1, hi - lo);
-  for (let i = 0; i < d.length; i += 4) {
-    const v = Math.max(0, Math.min(255, ((d[i] - lo) * 255) / range));
-    d[i] = v; d[i + 1] = v; d[i + 2] = v;
-  }
-  ctx.putImageData(px, 0, 0);
-  return canvas.toDataURL('image/png');
-}
-
-// Rebuild table rows from word positions, so "English 200 68 71 139" stays on one line
-// even when the photo is tilted or the OCR reads the table column by column.
-function rowsFromWords(data) {
-  const words = (data.words || (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))))
-    .filter((w) => w.text.trim())
-    .map((w) => ({ t: w.text, x: w.bbox.x0, y: (w.bbox.y0 + w.bbox.y1) / 2, h: w.bbox.y1 - w.bbox.y0 }))
-    .sort((a, b) => a.y - b.y);
-  const lines = [];
-  for (const w of words) {
-    const line = lines.find((l) => Math.abs(l.y - w.y) < Math.max(8, w.h * 0.6));
-    if (line) { line.w.push(w); line.y = (line.y * (line.w.length - 1) + w.y) / line.w.length; } else lines.push({ y: w.y, w: [w] });
-  }
-  return lines.sort((a, b) => a.y - b.y).map((l) => l.w.sort((a, b) => a.x - b.x).map((w) => w.t).join(' ')).join('\n');
-}
-
-const found = (r) => (r.subjects?.length || 0) + (r.tests?.length || 0) + (r.total_obtained ? 1 : 0);
-
-async function ocrOnce(worker, image, psm) {
-  await worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1' });
-  const { data } = await worker.recognize(image, { rotateAuto: true }, { text: true, blocks: true });
-  return data;
-}
-
-// The OCR engine and English data are bundled with the app (see scripts/copy-ocr.mjs)
+// ---------------------------------------------------------------- on-device OCR
 const OCR_BASE = `${window.location.origin}/ocr`;
-const STAGES = {
-  'loading tesseract core': 'Starting the scanner…',
-  'initializing tesseract': 'Starting the scanner…',
-  'loading language traineddata': 'Loading English reading data…',
-  'initializing api': 'Getting ready…',
-  'recognizing text': 'Reading the photo…',
-};
-const OCR_TIME_LIMIT = 150_000;
+const OCR_TIME_LIMIT = 180_000;
 
-async function readWithOCR(kind, photo, onProgress) {
+async function makeWorker(onProgress, span) {
   const { createWorker } = await import('tesseract.js');
-  onProgress?.(5, 'Starting the scanner…');
-  const worker = await createWorker('eng', 1, {
+  return createWorker('eng', 1, {
     workerPath: `${OCR_BASE}/worker.min.js`,
     corePath: OCR_BASE,
     langPath: OCR_BASE,
     gzip: true,
     workerBlobURL: false,
     logger: (m) => {
-      const label = STAGES[m.status];
-      if (!label) return;
-      const pct = m.status === 'recognizing text' ? 30 + Math.round(m.progress * 70) : Math.round(5 + m.progress * 25);
-      onProgress?.(pct, m.status === 'recognizing text' ? `${label} ${Math.round(m.progress * 100)}%` : label);
+      if (m.status === 'recognizing text') span.current?.(m.progress);
+      else if (/loading|initializ/.test(m.status)) onProgress?.(8 + Math.round(m.progress * 7), 'Starting the on-device reader…');
     },
     errorHandler: () => {},
   });
+}
+
+// Tesseract's nested blocks -> flat word list with confidence and position
+const wordsOf = (data) => (data.words?.length ? data.words : (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))))
+  .map((w) => ({ text: w.text, conf: w.confidence, x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 }));
+
+async function ocrWords(worker, canvas, psm) {
+  await worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1', user_defined_dpi: '300' });
+  const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
+  return wordsOf(data);
+}
+
+// A result is "strong" when the subjects add up to the printed total, or every row read cleanly
+const strong = (r) => r.subjects.length >= 4 && (
+  (r.total_obtained !== null && r.subjects.reduce((a, s) => a + (s.obtained ?? 0), 0) === r.total_obtained)
+  || r.subjects.every((s) => !s.needsCheck)
+);
+
+/**
+ * Reads a DMC photo on the device. Tries the cleaned-up versions in turn, stops early on a strong result,
+ * and returns the best one with what was tried.
+ */
+export async function readDmcOnDevice(file, onProgress) {
+  onProgress?.(3, 'Checking photo quality…');
+  const prep = await prepareDmcImage(file);
+  onProgress?.(8, prep.geometry.sideways || Math.abs(prep.geometry.skew) >= 0.4 ? 'Straightening the page…' : 'Cleaning up the photo…');
+  const span = { current: null };
+  const worker = await makeWorker(onProgress, span);
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('Scanning is taking too long on this phone. Try a smaller, clearer photo of just the marks table, or type the marks below.')), OCR_TIME_LIMIT);
+    timer = setTimeout(() => reject(new Error('Scanning is taking too long on this device. Try a smaller, clearer photo of just the marks table, or enter the marks manually.')), OCR_TIME_LIMIT);
   });
+  const attempts = [];
+  const run = async () => {
+    const plan = [...prep.variants];
+    for (let i = 0; i < plan.length; i += 1) {
+      const v = plan[i];
+      const lo = 15 + Math.round((i / plan.length) * 80); const hi = 15 + Math.round(((i + 1) / plan.length) * 80);
+      span.current = (p) => onProgress?.(lo + Math.round(p * (hi - lo)), `Reading the marks (${v.label.toLowerCase()})… ${Math.round(p * 100)}%`);
+      const words = await ocrWords(worker, v.canvas, v.key === 'bw' ? '6' : '11');
+      const parsed = parseDmcWords(words);
+      attempts.push({ key: v.key, label: v.label, score: resultScore(parsed), parsed, avgConf: words.length ? Math.round(words.reduce((a, w) => a + (w.conf || 0), 0) / words.length) : 0 });
+      if (strong(parsed)) break;
+      // nothing readable at all on the first two tries: the page may be upside down
+      if (i === 1 && attempts.every((a) => a.parsed.subjects.length === 0) && !plan.some((p) => p.key === 'flipped')) {
+        plan.push({ key: 'flipped', label: 'Turned upside down', canvas: rotate(prep.variants[0].canvas, 180) });
+      }
+    }
+  };
   try {
-    return await Promise.race([readWithWorker(kind, photo, worker), timeout]);
+    await Promise.race([run(), timeout]);
   } finally {
     clearTimeout(timer);
     worker.terminate().catch(() => {});
   }
+  const best = attempts.reduce((a, b) => (b.score > a.score ? b : a), attempts[0]);
+  onProgress?.(100, 'Done');
+  return {
+    source: 'ocr',
+    ...best.parsed,
+    // a blurry photo: every row must be checked by hand
+    subjects: prep.quality.blurry ? best.parsed.subjects.map((s) => ({ ...s, needsCheck: true })) : best.parsed.subjects,
+    quality: prep.quality,
+    geometry: prep.geometry,
+    variant: best.label,
+    attempts: attempts.map(({ key, label, score, avgConf, parsed }) => ({ key, label, score: Math.round(score * 10) / 10, avgConf, subjects: parsed.subjects.length })),
+    rawText: best.parsed.text.slice(0, 3000),
+  };
 }
 
-async function readWithWorker(kind, photo, worker) {
-  {
-    if (kind === 'cv') {
-      const data = await ocrOnce(worker, photo.dataUrl, '3'); // normal page of text
-      return { source: 'ocr', rawText: data.text.slice(0, 2000), ...PARSERS.cv(data.text) };
-    }
-    // Tables (DMC, result cards): sparse-text mode + rebuild rows from word positions
-    let text = rowsFromWords(await ocrOnce(worker, photo.dataUrl, '11'));
-    let result = PARSERS[kind](text);
-    if (found(result) < 3) {
-      // weak result: try again on a cleaned-up (enlarged, high-contrast) copy
-      const cleaned = await prepareForOcr(photo.dataUrl).catch(() => null);
-      if (cleaned) {
-        const text2 = rowsFromWords(await ocrOnce(worker, cleaned, '11'));
-        const result2 = PARSERS[kind](text2);
-        if (found(result2) > found(result)) { result = result2; text = text2; }
-      }
-    }
-    return { source: 'ocr', rawText: text.slice(0, 2000), ...result };
+// AI results use the same shape as on-device results. The AI gives no real confidence score,
+// so rows are marked "unknown" confidence and still need the student's confirmation.
+function fromAI(r) {
+  return {
+    source: 'ai',
+    is_marks_certificate: r.is_marks_certificate,
+    level: r.level,
+    details: r.details || {},
+    subjects: (r.subjects || []).map((s) => ({
+      name: s.name, obtained: s.obtained ?? null, total: s.total ?? null, conf: null, confidence: 'unknown',
+      needsCheck: !s.legible || s.obtained === null || s.total === null, note: s.legible ? '' : 'The AI could not read this clearly.',
+    })),
+    total_obtained: r.total_obtained ?? null,
+    total_max: r.total_max ?? null,
+    total_confidence: 'unknown',
+    rawText: '',
+  };
+}
+
+/** Reads a DMC: AI first (if switched on), otherwise on-device OCR. Never saves anything. */
+export async function readDmc(file, onProgress) {
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+  if (isPdf) {
+    onProgress?.(20, 'Sending the PDF to the AI reader…');
+    const ai = await readWithAI('dmc', await readPdf(file));
+    if (!ai) throw new Error('PDFs can only be read by the AI reader, which is not switched on. Upload a photo or screenshot of the DMC instead, or enter the marks manually.');
+    return fromAI(ai);
+  }
+  onProgress?.(2, 'Preparing the photo…');
+  const ai = await readWithAI('dmc', await compressForUpload(file));
+  if (ai) {
+    const prep = await prepareDmcImage(file).catch(() => null);
+    return { ...fromAI(ai), quality: prep?.quality };
+  }
+  try {
+    return await readDmcOnDevice(file, onProgress);
+  } catch (e) {
+    if (/too long/.test(e.message || '')) throw e;
+    throw new Error(`The scanner could not read this image (${e.message || 'unknown error'}). Try another photo, or enter the marks manually.`);
   }
 }
 
-/** kind: 'dmc' | 'cv' | 'test'. Returns the AI result, or the free OCR result for photos. */
+// ---------------------------------------------------------------- CV and test results (unchanged behaviour)
+async function readTextOnDevice(kind, file, onProgress) {
+  const { img, url } = await loadImage(file);
+  let canvas;
+  try { canvas = drawScaled(img, 2200, 1400); } finally { URL.revokeObjectURL(url); }
+  const span = { current: (p) => onProgress?.(15 + Math.round(p * 85), `Reading the photo… ${Math.round(p * 100)}%`) };
+  const worker = await makeWorker(onProgress, span);
+  try {
+    await worker.setParameters({ tessedit_pageseg_mode: kind === 'cv' ? '3' : '11', preserve_interword_spaces: '1' });
+    const { data } = await worker.recognize(canvas, {}, { text: true, blocks: kind !== 'cv' });
+    // result cards are tables: rebuild rows from word positions so each test stays on one line
+    const text = kind === 'cv' ? data.text : linesFromWords(wordsOf(data)).map((l) => l.text).join('\n');
+    const parsed = kind === 'cv' ? parseCvText(text) : parseTestText(text);
+    return { source: 'ocr', rawText: text.slice(0, 2000), ...parsed };
+  } finally { worker.terminate().catch(() => {}); }
+}
+
+/** kind: 'dmc' | 'cv' | 'test'. */
 export async function scanDocument(kind, file, onProgress) {
+  if (kind === 'dmc') return readDmc(file, onProgress);
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
-  const doc = isPdf ? await readPdf(file) : await compressImage(file);
-  const ai = await readWithAI(kind, doc).catch((e) => {
-    if (e instanceof TypeError) return null; // offline / server unreachable
-    throw e;
-  });
+  const doc = isPdf ? await readPdf(file) : await compressForUpload(file);
+  const ai = await readWithAI(kind, doc);
   if (ai) return ai;
   if (isPdf) throw new Error('PDF reading needs the AI scanner, which is not switched on yet. Upload a photo or screenshot instead, or type the details below.');
   try {
-    return await readWithOCR(kind, doc, onProgress);
+    return await readTextOnDevice(kind, file, onProgress);
   } catch (e) {
-    if (/too long/.test(e.message || '')) throw e;
-    throw new Error(`The scanner could not start on this device (${e.message || 'unknown error'}). Check your internet connection and try again, or type the marks below.`);
+    throw new Error(`The scanner could not start on this device (${e.message || 'unknown error'}). Check your internet connection and try again, or type the details below.`);
   }
 }
-
-export const readDmc = (file, onProgress) => scanDocument('dmc', file, onProgress);

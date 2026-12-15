@@ -1,0 +1,567 @@
+[
+ {
+  "file": "01-clear-hssc.jpg",
+  "note": "Clear, straight HSSC (Part I + Part II layout)",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Urdu",
+    "obtained": 144,
+    "total": 200
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 44,
+    "total": 50
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 41,
+    "total": 50
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 156,
+    "total": 200
+   },
+   {
+    "name": "Biology",
+    "obtained": 175,
+    "total": 200
+   }
+  ],
+  "total_obtained": 868,
+  "total_max": 1100
+ },
+ {
+  "file": "02-blurry-hssc.jpg",
+  "note": "Blurry photo (Gaussian blur 1.8 px)",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Urdu",
+    "obtained": 144,
+    "total": 200
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 44,
+    "total": 50
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 41,
+    "total": 50
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 156,
+    "total": 200
+   },
+   {
+    "name": "Biology",
+    "obtained": 175,
+    "total": 200
+   }
+  ],
+  "total_obtained": 868,
+  "total_max": 1100
+ },
+ {
+  "file": "03-lowres-hssc.jpg",
+  "note": "Low resolution (640 px wide)",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Urdu",
+    "obtained": 144,
+    "total": 200
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 44,
+    "total": 50
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 41,
+    "total": 50
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 156,
+    "total": 200
+   },
+   {
+    "name": "Biology",
+    "obtained": 175,
+    "total": 200
+   }
+  ],
+  "total_obtained": 868,
+  "total_max": 1100
+ },
+ {
+  "file": "04-rotated90-hssc.jpg",
+  "note": "Rotated 90 degrees",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Urdu",
+    "obtained": 144,
+    "total": 200
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 44,
+    "total": 50
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 41,
+    "total": 50
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 156,
+    "total": 200
+   },
+   {
+    "name": "Biology",
+    "obtained": 175,
+    "total": 200
+   }
+  ],
+  "total_obtained": 868,
+  "total_max": 1100
+ },
+ {
+  "file": "05-tilted-on-table.jpg",
+  "note": "Tilted 4 degrees, on a dark table",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Urdu",
+    "obtained": 144,
+    "total": 200
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 44,
+    "total": 50
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 41,
+    "total": 50
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 156,
+    "total": 200
+   },
+   {
+    "name": "Biology",
+    "obtained": 175,
+    "total": 200
+   }
+  ],
+  "total_obtained": 868,
+  "total_max": 1100
+ },
+ {
+  "file": "06-dark-uneven-light.jpg",
+  "note": "Dark / uneven lighting (shadow gradient)",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Urdu",
+    "obtained": 144,
+    "total": 200
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 44,
+    "total": 50
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 41,
+    "total": 50
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 156,
+    "total": 200
+   },
+   {
+    "name": "Biology",
+    "obtained": 175,
+    "total": 200
+   }
+  ],
+  "total_obtained": 868,
+  "total_max": 1100
+ },
+ {
+  "file": "07-glare.jpg",
+  "note": "Glare patch over the top right",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Urdu",
+    "obtained": 144,
+    "total": 200
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 44,
+    "total": 50
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 41,
+    "total": 50
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 156,
+    "total": 200
+   },
+   {
+    "name": "Biology",
+    "obtained": 175,
+    "total": 200
+   }
+  ],
+  "total_obtained": 868,
+  "total_max": 1100
+ },
+ {
+  "file": "08-clear-ssc-layout.jpg",
+  "note": "Different layout: SSC with subject codes and grades",
+  "level": "matric",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 121,
+    "total": 150
+   },
+   {
+    "name": "Urdu",
+    "obtained": 128,
+    "total": 150
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 88,
+    "total": 100
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 79,
+    "total": 100
+   },
+   {
+    "name": "Mathematics",
+    "obtained": 133,
+    "total": 150
+   },
+   {
+    "name": "Physics",
+    "obtained": 117,
+    "total": 150
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 124,
+    "total": 150
+   },
+   {
+    "name": "Computer Science",
+    "obtained": 91,
+    "total": 100
+   }
+  ],
+  "total_obtained": 881,
+  "total_max": 1050
+ },
+ {
+  "file": "09-compressed.jpg",
+  "note": "Heavy JPEG compression (quality 12)",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Urdu",
+    "obtained": 144,
+    "total": 200
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 44,
+    "total": 50
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 41,
+    "total": 50
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 156,
+    "total": 200
+   },
+   {
+    "name": "Biology",
+    "obtained": 175,
+    "total": 200
+   }
+  ],
+  "total_obtained": 868,
+  "total_max": 1100
+ },
+ {
+  "file": "10-smudged-physics.jpg",
+  "note": "Physics total is smudged (must be flagged, not guessed)",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Urdu",
+    "obtained": 144,
+    "total": 200
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 44,
+    "total": 50
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 41,
+    "total": 50
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 156,
+    "total": 200
+   },
+   {
+    "name": "Biology",
+    "obtained": 175,
+    "total": 200
+   }
+  ],
+  "total_obtained": 868,
+  "total_max": 1100,
+  "unclear": [
+   "Physics"
+  ]
+ },
+ {
+  "file": "11-invalid-cs-110.jpg",
+  "note": "Computer Science 110 / 100 printed (must be flagged invalid)",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Computer Science",
+    "obtained": 110,
+    "total": 100
+   },
+   {
+    "name": "Mathematics",
+    "obtained": 185,
+    "total": 200
+   }
+  ],
+  "total_obtained": 603,
+  "total_max": 700
+ },
+ {
+  "file": "12-very-blurry.jpg",
+  "note": "Very blurry (must warn: retake photo)",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Urdu",
+    "obtained": 144,
+    "total": 200
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 44,
+    "total": 50
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 41,
+    "total": 50
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 156,
+    "total": 200
+   },
+   {
+    "name": "Biology",
+    "obtained": 175,
+    "total": 200
+   }
+  ],
+  "total_obtained": 868,
+  "total_max": 1100
+ },
+ {
+  "file": "13-perspective.jpg",
+  "note": "Photographed at an angle (perspective)",
+  "level": "inter",
+  "subjects": [
+   {
+    "name": "English",
+    "obtained": 139,
+    "total": 200
+   },
+   {
+    "name": "Urdu",
+    "obtained": 144,
+    "total": 200
+   },
+   {
+    "name": "Islamiyat",
+    "obtained": 44,
+    "total": 50
+   },
+   {
+    "name": "Pakistan Studies",
+    "obtained": 41,
+    "total": 50
+   },
+   {
+    "name": "Physics",
+    "obtained": 169,
+    "total": 200
+   },
+   {
+    "name": "Chemistry",
+    "obtained": 156,
+    "total": 200
+   },
+   {
+    "name": "Biology",
+    "obtained": 175,
+    "total": 200
+   }
+  ],
+  "total_obtained": 868,
+  "total_max": 1100
+ }
+]

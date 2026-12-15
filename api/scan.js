@@ -15,15 +15,37 @@ const KINDS = {
     schema: z.object({
       is_marks_certificate: z.boolean(),
       level: z.enum(['matric', 'inter', 'unknown']),
+      details: z.object({
+        student_name: z.string().nullable(),
+        roll_number: z.string().nullable(),
+        registration_number: z.string().nullable(),
+        board: z.string().nullable(),
+        exam_type: z.string().nullable(),
+        year: z.string().nullable(),
+        grade: z.string().nullable(),
+        result: z.string().nullable(),
+        percentage: z.number().nullable(),
+      }),
       total_obtained: z.number().nullable(),
       total_max: z.number().nullable(),
-      subjects: z.array(z.object({ name: z.string(), obtained: z.number(), total: z.number() })),
+      subjects: z.array(z.object({
+        name: z.string(),
+        obtained: z.number().nullable(),
+        total: z.number().nullable(),
+        legible: z.boolean(),
+      })),
     }),
     prompt: `This should be a Pakistani DMC (Detailed Marks Certificate / result card) for Matric (SSC) or Intermediate (HSSC / FSc / ICS / ICom / FA).
-Return: is_marks_certificate (false if it is not one or is unreadable); level ("matric" for SSC, "inter" for HSSC, else "unknown");
-total_obtained and total_max (grand total, null if not printed); subjects with marks obtained and maximum marks.
-When a subject is split into parts or years (Part I + Part II, theory + practical), add them into one entry.
-Use these exact names when a subject matches: ${SUBJECT_NAMES}. Keep other subjects in Title Case. Never guess unreadable numbers; leave that subject out.`,
+Copy what is printed. Do not calculate, correct or complete anything.
+- is_marks_certificate: false if it is not a marks certificate or is unreadable.
+- level: "matric" for SSC, "inter" for HSSC, else "unknown".
+- details: student name, roll number, registration number, board, examination type (e.g. "HSSC Part-II Annual"), year, grade, result (pass/fail) and printed percentage. null for anything not printed or not clearly readable.
+- total_obtained / total_max: the grand total exactly as printed (null if not printed or unclear).
+- subjects: one entry per subject row. obtained = the subject's total obtained marks as printed (for Part I + Part II rows use the printed total column); total = the maximum marks printed for that subject.
+  Use these exact names when a subject matches: ${SUBJECT_NAMES}. Keep other subjects in Title Case.
+  Never use a serial number, subject code, roll number or date as a mark.
+  If any digit of a mark is blurred, cut off or uncertain, set that number to null and legible to false. Never guess a digit.
+  If a printed obtained mark is higher than its maximum, copy it as printed; do not change it.`,
   },
   cv: {
     schema: z.object({
@@ -103,7 +125,15 @@ export default async function handler(req, res) {
     if (response.stop_reason === 'refusal' || !response.parsed_output) {
       return res.status(422).json({ error: 'Could not read this file. Please type the details instead.' });
     }
-    return res.status(200).json({ source: 'ai', ...response.parsed_output });
+    const out = response.parsed_output;
+    if (kind === 'dmc') {
+      // Server-side check: impossible marks are flagged, never "fixed"
+      out.subjects = out.subjects.map((x) => {
+        const bad = x.obtained !== null && x.total !== null && (x.obtained < 0 || x.total <= 0 || x.obtained > x.total);
+        return bad ? { ...x, legible: false } : x;
+      });
+    }
+    return res.status(200).json({ source: 'ai', ...out });
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) return res.status(429).json({ error: 'Too many scans right now. Try again in a minute.' });
     if (err instanceof Anthropic.AuthenticationError) return res.status(503).json({ code: 'not_configured', error: 'The AI key is invalid.' });

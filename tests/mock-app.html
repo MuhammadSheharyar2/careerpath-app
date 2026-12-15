@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>CareerPath — mock backend (dev only)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <!-- Dev-only: runs the real app against an in-browser fake Supabase (tests/mock-backend.js).
+         Open http://localhost:5173/tests/mock-app.html?role=student (or parent) after `npm run dev`. -->
+    <div id="root"></div>
+    <script type="module">
+      import { install } from '/tests/mock-backend.js';
+      const role = new URLSearchParams(location.search).get('role') || 'student';
+      const start = new URLSearchParams(location.search).get('path') || '/home';
+      install(role);
+      history.replaceState(null, '', start);
+      import('/src/main.jsx');
+    </script>
+  </body>
+</html>

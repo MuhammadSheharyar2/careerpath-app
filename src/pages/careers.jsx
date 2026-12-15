@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth';
 import { getStudentBundle, saveAssessment, saveRecSnapshot, useLoad } from '../lib/data';
 import { computeRecommendations, bestField, admissionText, isAcademicComplete, isAssessmentComplete, isParentComplete, overallPercent, FIELDS } from '../lib/recommend';
 import { Screen, Button, Chip, Icon, Badge, InfoBox, ErrorState, EmptyState, Skeleton, Field, Progress, ProgressRing } from '../components/ui';
+import { FieldCover } from '../components/art';
 
 // Loads everything needed and works out the recommendations
 function useRecommendations() {
@@ -57,7 +58,8 @@ export function FactorBars({ c }) {
 
 export function CareerCard({ c, onClick, rank }) {
   return (
-    <button type="button" className="card card-link" onClick={onClick}>
+    <button type="button" className="card card-link career-card" onClick={onClick}>
+      <FieldCover field={c.field} title={FIELDS[c.field]} height={78} />
       <div className="row row-top">
         <ProgressRing value={c.match} size={58} stroke={6} color={c.streamOk ? 'var(--primary)' : 'var(--red)'} />
         <div className="grow stack-sm" style={{ gap: 4 }}>
@@ -171,6 +173,9 @@ export function CareerDetails() {
   return (
     <Screen title={c.name} eyebrow={FIELDS[c.field]} subtitle={c.description}
       actions={<Button onClick={() => navigate(`/universities?program=${encodeURIComponent(c.program)}`)}><Icon name="account_balance" size={16} />Find universities</Button>}>
+      <FieldCover field={c.field} title={`${FIELDS[c.field]} · ${c.program}`} height={120}>
+        {ready && <span className="cover-score"><b>{c.match}%</b> match</span>}
+      </FieldCover>
       {ready ? (
         <div className="grid-2">
           <div className="card">

@@ -41,7 +41,7 @@ src/
   lib/search.js        normalised university search with aliases
   lib/scan*.js         DMC / CV OCR
   pages/               landing, auth, dashboard, student, careers, universities, skills, account, admin, extras, legal
-supabase/              schema.sql, seed.sql, migration-002…004 (run in order)
+supabase/              schema.sql, seed.sql, migration-002…005 (run in order)
 android/               native Android project (Capacitor)
 assets/                icon + splash sources (npm run android:assets)
 tests/                 Vitest unit tests
@@ -73,7 +73,8 @@ Never put the Supabase **service-role** key in the frontend, `.env.production` o
 
 1. Create a project at supabase.com (or reuse the existing one).
 2. SQL Editor → run, in order: `supabase/schema.sql`, `supabase/seed.sql`, `supabase/migration-002-cv-tests-mock.sql`,
-   `supabase/migration-003-more-universities.sql`, `supabase/migration-004-v3.sql`.
+   `supabase/migration-003-more-universities.sql`, `supabase/migration-004-v3.sql`,
+   `supabase/migration-005-marks-integrity.sql`.
    All scripts are idempotent and only add tables/columns/policies — they never delete user data.
 3. Authentication → URL Configuration: Site URL = your Vercel URL; add redirect URLs
    `https://<your-app>.vercel.app/**`, `http://localhost:5173/**` and `com.careerpath.app://login-callback`.
@@ -115,11 +116,17 @@ then either create `android/keystore.properties` (storeFile, storePassword, keyA
 
 **Install the APK:** copy it to the phone, open it, allow "Install unknown apps" for your file manager.
 
+## Testing the DMC scanner
+
+`npm test` runs the parser/validation tests. With `npm run dev`, open the browser console and run
+`(await import('/tests/ocr-benchmark.js')).runBenchmark()` to scan the 13 synthetic DMCs in `tests/fixtures/dmc`.
+`/tests/mock-app.html?role=student` runs the app against an in-browser fake database (dev only).
+
 ## Limitations
 
 - University fees and merit are **sample data** unless an admin marks a university *Verified*; always check official websites.
 - Admission eligibility is an estimate from listed merit; entry tests and yearly merit lists decide real admission.
-- The free OCR works best on flat, well-lit photos; the optional AI scanner needs a paid Anthropic API key (per-scan cost, a few PKR per image).
+- The free OCR works best on flat, well-lit photos. Blurry photos are rejected or every mark is flagged; scanned marks are never saved without the student's confirmation. Urdu text and true perspective correction are not supported; the optional AI scanner needs a paid Anthropic API key (per-scan cost, a few PKR per image).
 - Career catalogue covers 9 careers in 4 fields; admins can add more.
 
 More setup detail (Google sign-in, screenshots): [GUIDE.md](GUIDE.md). Work log: [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md).
