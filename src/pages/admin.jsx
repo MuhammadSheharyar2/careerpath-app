@@ -116,7 +116,7 @@ function UniversityForm({ initial, programs, onDone, onCancel }) {
     if (f.min_merit !== '' && (Number(f.min_merit) < 0 || Number(f.min_merit) > 100)) { setErr('Merit must be between 0 and 100.'); return; }
     if (f.fee_per_year !== '' && Number(f.fee_per_year) < 0) { setErr('Fee cannot be negative.'); return; }
     if (f.website && !/^https:\/\//.test(f.website)) { setErr('Website must start with https://'); return; }
-    if (f.image_url && !/^https:\/\//.test(f.image_url)) { setErr('Campus photo URL must start with https://'); return; }
+    if (f.image_url && !/^(https:\/\/|\/campus\/)/.test(f.image_url)) { setErr('Campus photo must be an https:// link or a photo in the app (/campus/name.jpg).'); return; }
     if (f.image_url && !f.image_credit) { setErr('Add the photo credit (author and licence) for the campus photo.'); return; }
     if (f.data_status === 'verified' && !f.last_verified) { setErr('Enter the date you checked the official website.'); return; }
     setBusy(true); setErr('');
@@ -154,7 +154,7 @@ function UniversityForm({ initial, programs, onDone, onCancel }) {
         <Field label="Website"><input type="url" value={f.website || ''} onChange={set('website')} placeholder="https://" /></Field>
       </div>
       <div className="grid-2">
-        <Field label="Campus photo URL" hint="A photo of this university's own campus (official site or a freely licensed source)."><input type="url" value={f.image_url || ''} onChange={set('image_url')} placeholder="https://" /></Field>
+        <Field label="Campus photo URL" hint="A photo of this university's own campus (official site or a freely licensed source)."><input value={f.image_url || ''} onChange={set('image_url')} placeholder="/campus/name.jpg or https://" /></Field>
         <Field label="Photo credit" hint="Author and licence, e.g. Name, CC BY-SA 4.0, via Wikimedia Commons"><input value={f.image_credit || ''} onChange={set('image_credit')} /></Field>
       </div>
       <Field label="Photo source page"><input type="url" value={f.image_source || ''} onChange={set('image_source')} placeholder="https://" /></Field>

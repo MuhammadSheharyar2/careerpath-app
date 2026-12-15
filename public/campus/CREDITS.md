@@ -1,0 +1,27 @@
+# Campus photo credits
+
+All photos are from Wikimedia Commons under free licences, resized to 960 px (KMC: 330 px). Author, licence and source page
+for each university are also stored in the database (`universities.image_credit`, `image_source`) and shown in the app.
+
+| File | Author | Licence | Source |
+|---|---|---|---|
+| kemu.jpg | Razaawais141 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:King_edward_medical_university_front_gate.jpg |
+| duhs.jpg | Isnabeel | Public domain | https://commons.wikimedia.org/wiki/File:Dow_University_of_Health_Sciences.jpg |
+| rmu.jpg | Syedaqumreenahmad | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Old_Campus_Rawalpindi_Medical_College,_RWP.jpg |
+| nmu.jpg | Dr Ali mehdi Sadiq | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Nishtar_Medical_University_1.jpg |
+| ned.jpg | King Eliot | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:NED_University_Karachi.jpg |
+| muet.jpg | Kskhh | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:MUET_Admin_Building.jpg |
+| uet-taxila.jpg | Talha | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:UET_Taxila_Gate000.jpg |
+| pieas.jpg | Pakieditor | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:PIEAS_Auditorium.jpg |
+| air-university.jpg | Atta Aslam | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Air_University_Main_Campus,_Islamabad.jpg |
+| bahria.jpg | U z E E | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Bahria_nc_isb.jpg |
+| fast-islamabad.jpg | Pakieditor | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:FAST_Islamabad.jpg |
+| habib.jpg | Samarhashmi | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Habib_University_3.jpg |
+| abasyn.jpg | Awaislord | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Abasynuni.jpg |
+| qau.jpg | Izharkasi | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:C.L_Quaid-e-Azam_University_Islamabad.jpg |
+| ucp.jpg | QSehar | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Ucplhr.jpg |
+| pu.jpg | Muhammad Dawood Jawad | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Punjab_University.jpg |
+| lums.jpg | Osman198 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Gad_%26_Birgit_Rausing_Library,_LUMS.jpg |
+| uet-lahore.jpg | Aahmed7 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Mainblock2.jpg |
+| giki.jpg | Pakieditor | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:GIKI_FCSE_building.jpg |
+| kmc.jpg | ExoField | CC BY 4.0 | https://commons.wikimedia.org/wiki/File:Khyber_Medical_College.jpg |

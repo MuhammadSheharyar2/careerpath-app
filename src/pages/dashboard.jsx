@@ -10,7 +10,7 @@ import {
 import {
   Screen, Button, Icon, Badge, Chip, InfoBox, Progress, ProgressRing, StatCard, ErrorState, Skeleton, SectionTitle,
 } from '../components/ui';
-import { WelcomeArt, FieldCover, UniMonogram, BarChart, CountUp } from '../components/art';
+import { WelcomeArt, FieldCover, UniMonogram, UniThumb, BarChart, CountUp } from '../components/art';
 import { SampleBadge } from './universities';
 import { LinkChildCard } from './student';
 
@@ -190,7 +190,7 @@ function TopUniversities({ view, onGo }) {
       {!view.unis.length ? <p className="muted">{view.ready ? 'No listed university offers the recommended degree yet.' : 'Appears after your recommendations are ready.'}</p>
         : view.unis.map(({ u, score }) => (
           <button type="button" key={u.id} className="uni-row" onClick={() => onGo(`/universities/${u.id}`)}>
-            <UniMonogram name={u.name} short={u.short_name} size={44} />
+            <UniThumb u={u} size={44} />
             <span className="grow stack-sm" style={{ gap: 2 }}>
               <b className="ellipsis">{u.short_name || u.name}</b>
               <span className="small muted ellipsis">{u.city}{u.sector ? ` · ${u.sector === 'public' ? 'Public' : 'Private'}` : ''}</span>

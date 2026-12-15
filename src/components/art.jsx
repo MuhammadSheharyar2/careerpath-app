@@ -212,17 +212,19 @@ export function UniMonogram({ name, short, size = 48 }) {
  */
 export function CampusPhoto({ u, height = 150, credit = true, className = '' }) {
   const [ok, setOk] = useState(Boolean(u?.image_url));
-  useEffect(() => { setOk(Boolean(u?.image_url)); }, [u?.image_url]);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => { setOk(Boolean(u?.image_url)); setLoaded(false); }, [u?.image_url]);
   // Wikimedia thumbnails come in fixed widths: use the 500 px one on cards
   const small = u?.image_url?.includes('/960px-') ? u.image_url.replace('/960px-', '/500px-') : null;
   return (
-    <div className={`campus ${className}`} style={{ height }}>
+    <div className={`campus${ok && !loaded ? ' is-loading' : ''} ${className}`} style={{ height }}>
       {ok ? (
         <img
           src={height < 200 && small ? small : u.image_url}
           srcSet={small ? `${small} 500w, ${u.image_url} 960w` : undefined}
           sizes={height < 200 ? '(max-width: 600px) 100vw, 420px' : '(max-width: 900px) 100vw, 900px'}
-          alt={`${u.name} campus`} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setOk(false)}
+          alt={`${u.name} campus`} loading="lazy" decoding="async" referrerPolicy="no-referrer"
+          className={loaded ? 'is-loaded' : ''} onLoad={() => setLoaded(true)} onError={() => setOk(false)}
         />
       ) : (
         <div className="campus-ph" aria-label={`${u?.name || 'University'} — no photo available`}>
@@ -233,4 +235,13 @@ export function CampusPhoto({ u, height = 150, credit = true, className = '' }) 
       {ok && credit && u.image_credit && <span className="campus-credit">{u.image_credit}</span>}
     </div>
   );
+}
+
+/** Small square campus photo for lists (falls back to the monogram). */
+export function UniThumb({ u, size = 44 }) {
+  const [ok, setOk] = useState(Boolean(u?.image_url));
+  useEffect(() => { setOk(Boolean(u?.image_url)); }, [u?.image_url]);
+  if (!ok) return <UniMonogram name={u?.name} short={u?.short_name} size={size} />;
+  const small = u.image_url.includes('/960px-') ? u.image_url.replace('/960px-', '/330px-') : u.image_url;
+  return <img className="uni-thumb" src={small} alt={`${u.name} campus`} width={size} height={size} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setOk(false)} />;
 }
