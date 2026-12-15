@@ -4,6 +4,7 @@
 
 const STUDENT = '00000000-0000-4000-8000-000000000001';
 const PARENT = '00000000-0000-4000-8000-000000000002';
+const ADMIN = '00000000-0000-4000-8000-000000000003';
 
 const roadmap = (skills) => skills.map((skill) => ({ skill, topics: [`${skill} basics`, `${skill} practice`], resources: [{ title: 'Khan Academy', url: 'https://www.khanacademy.org' }] }));
 const career = (slug, name, field, key, program, skills) => ({
@@ -18,6 +19,7 @@ function seed(role) {
     profiles: [
       { id: STUDENT, full_name: 'Test Student', email: 'test.student@careerpath.test', role: 'student', onboarded: true, link_code: 'A1B2C3D4', city: 'Peshawar', education_level: 'inter_complete', institution: 'Test College' },
       { id: PARENT, full_name: 'Test Parent', email: 'test.parent@careerpath.test', role: 'parent', onboarded: true, link_code: 'E5F6A7B8' },
+      { id: ADMIN, full_name: 'Test Admin', email: 'test.admin@careerpath.test', role: 'admin', onboarded: true, link_code: 'C9D0E1F2' },
     ],
     parent_links: [{ parent_id: PARENT, student_id: STUDENT }],
     academic_records: [{
@@ -73,11 +75,21 @@ function checkAcademic(row) {
 
 const json = (body, status = 200) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
+// Options: ?fresh=1 starts with no academic record; ?reset=1 drops what was saved in this tab.
+// The fake database is kept in sessionStorage so a page refresh keeps saved marks (like the real one).
 export function install(role = 'student') {
-  const db = seed(role);
+  const q = new URLSearchParams(location.search);
+  const KEY = 'cp-mock-db';
+  if (q.get('reset') || q.get('fresh')) sessionStorage.removeItem(KEY);
+  const stored = sessionStorage.getItem(KEY);
+  const db = stored ? JSON.parse(stored) : seed(role);
+  if (!stored && q.get('fresh')) db.academic_records = [];
+  const persist = () => sessionStorage.setItem(KEY, JSON.stringify(db));
+  persist();
   window.__mockDb = db;
   window.__mockWrites = [];
-  const me = role.startsWith('parent') ? PARENT : STUDENT;
+  const me = role.startsWith('parent') ? PARENT : role === 'admin' ? ADMIN : STUDENT;
+  if (!db.profiles.some((p) => p.id === ADMIN)) seed('student').profiles.filter((p) => p.id === ADMIN).forEach((p) => db.profiles.push(p));
   const user = db.profiles.find((p) => p.id === me);
   const url = import.meta.env.VITE_SUPABASE_URL;
   const ref = new URL(url).hostname.split('.')[0];
@@ -124,12 +136,13 @@ export function install(role = 'student') {
         if (err) return json({ message: err, code: '23514' }, 400);
       }
     }
-    if (method === 'DELETE') { db[table] = rows.filter((r) => !match(r)); return json(null, 204); }
+    if (method === 'DELETE') { db[table] = rows.filter((r) => !match(r)); persist(); return json(null, 204); }
     for (const r of list) {
       const key = ['student_id', 'id'].find((k) => r[k] !== undefined);
       const i = key && table !== 'test_results' ? rows.findIndex((x) => x[key] === r[key] && (table !== 'skill_progress' || (x.skill === r.skill && x.career_slug === r.career_slug))) : -1;
       if (i >= 0) rows[i] = { ...rows[i], ...r }; else rows.push(r);
     }
+    persist();
     window.__mockWrites.push({ table, method, body: list });
     return json(list, 201);
   };

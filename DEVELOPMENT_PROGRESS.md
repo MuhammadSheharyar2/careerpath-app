@@ -62,3 +62,25 @@ After: 8/8 subjects correct, Matric detected, 1090/1100 = 99.09%, 6 s. The photo
 
 ## Build status
 `npm run build` ✔ · `npm test` ✔ (40/40) · no lint script configured · Android debug APK built by GitHub Actions.
+
+## v5 — DMC scan → Academic Records sync + dark purple design (2026-12-15)
+
+### Sync: root cause
+Scanned marks were only an in-memory draft of the records form. Nothing was stored until the student pressed the page's "Save & Continue", which required every subject of the group, then navigated away. Also: subjects the parser did not recognise were dropped, an unclear exam level silently fell back to Matric, a rescan never asked before replacing saved marks, and on reload `rowsForGroup` reset a subject's total to the template total (Biology showed 146/100).
+
+### Fixes
+- Scanner "Save to my Matric/Intermediate record" saves that level straight to `academic_records` (same table, no new tables): `<level>_obtained/_total`, that level's subjects, `dmc_details[level]`. The other level's subjects and totals are kept as they are.
+- Level unclear → no level selected, save disabled until the student picks one. Summary bar: subjects found, exam level and its source, rows to check.
+- Already-saved level → "Replace your saved … marks?" dialog; Cancel writes nothing.
+- Unknown subject rows are kept, flagged, and can be renamed with a subject list (datalist).
+- Records page: "transferred … and saved" banner with View marks, Saved / Unsaved changes pill, invalid rows highlighted and excluded ("Not counted until corrected"), unobtained marks shown.
+- Reload keeps each saved subject's own total; DMC-confirmed levels show only the DMC's subjects.
+- `migration-006-marks-check-per-level.sql` (applied 2026-12-15, `update 6 … installed`): the level-total check runs only for a level whose subjects/total changed, so 3 legacy rows with old mismatched Matric totals can still save Inter. Per-subject checks unchanged.
+
+### Tests run (mock backend + real fixtures)
+1 real SSC DMC → Matric 1090/1100, 8 subjects, 99.1%, saved · 2 Inter DMC → Inter 868/1100, Matric unchanged · 3 banner text + saved state · 4 obtained > total excluded (CS 110/100 → 493/600, 82.17%, save blocked) · 5 live recalculation (Physics 150/250/146) · 6 unobtained shown · 7 reload keeps marks and totals · 8 rescan asks, Cancel = 0 writes, Replace = no duplicates · 9 Inter never overwrites Matric · 10 dashboard / universities / careers use the saved 78.9%. Unclear-level fixture (14) needs a manual choice. Vitest 41/41.
+
+### Dark purple design
+- `src/styles.css` v5 layer: #09090D / #15131B / #8B2BE2 / #A855F7 / #D946EF / #FFFFFF / #B8B4C2; no blue or cyan (checked with a computed-colour scan of every student, parent and admin page and the auth pages; only the official Google logo keeps its colours).
+- Landing rebuilt from the reference: nav with scroll-aware highlight + mobile menu, hero, student illustration (SVG, no photo) with clickable badges, 5-feature strip, 3 steps, Ready CTA, careers/universities/about sections. No invented statistics ("50K+ students" left out; "50+ universities" corrected to 40+ — the database has 44).
+- `tests/mock-backend.js` gained a dev-only admin user (`?role=admin`).

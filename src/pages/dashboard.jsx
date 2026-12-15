@@ -78,7 +78,7 @@ function Welcome({ eyebrow, title, text, steps, isParent, onGo }) {
     <section className="welcome">
       <div className="stack">
         <div className="welcome-row">
-          <ProgressRing value={(done / 3) * 100} size={72} stroke={8} color="#5EEAD4" />
+          <ProgressRing value={(done / 3) * 100} size={72} stroke={8} color="#E879F9" />
           <div className="stack-sm grow">
             <span className="eyebrow">{eyebrow}</span>
             <h1>{title}</h1>
@@ -95,7 +95,7 @@ function Welcome({ eyebrow, title, text, steps, isParent, onGo }) {
             {(!isParent || next.key === 'parent') && <Button onClick={() => onGo(next.to)}>Continue <Icon name="chevron_right" size={16} /></Button>}
           </div>
         ) : (
-          <div className="welcome-next"><Icon name="check_circle" size={22} color="#5EEAD4" /><b className="grow">Profile complete — recommendations are fully personalised.</b></div>
+          <div className="welcome-next"><Icon name="check_circle" size={22} color="#E879F9" /><b className="grow">Profile complete — recommendations are fully personalised.</b></div>
         )}
       </div>
       <WelcomeArt />

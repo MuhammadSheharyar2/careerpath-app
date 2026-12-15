@@ -1,9 +1,13 @@
 // DMC scanner: upload → preview → scan → review & correct → confirm.
-// Scanned marks are only suggestions: nothing reaches the academic record until the student
-// has checked the rows and confirmed them, and nothing is saved until they press Save on the form.
+// Scanned marks are only suggestions: nothing reaches the academic record until the student has
+// checked the rows and confirmed them. On confirmation the parent (Academic Records) fills that level's
+// marks and saves them — the scanner and the records page share one academic record.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, Button, InfoBox, Progress } from './ui';
 import { checkRow, summarize, documentMismatch, normName } from '../lib/marks';
+import { SUBJECT_ALIASES } from '../lib/recommend';
+
+const KNOWN_SUBJECTS = Object.keys(SUBJECT_ALIASES).sort();
 
 const LEVELS = { matric: 'Matric (SSC)', inter: 'Intermediate (HSSC)' };
 const DETAIL_FIELDS = [
@@ -30,6 +34,8 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
   const [rows, setRows] = useState([]);
   const [details, setDetails] = useState({});
   const [level, setLevel] = useState(defaultLevel);
+  const [levelSure, setLevelSure] = useState(true); // false: the DMC did not say Matric or Inter
+  const [applying, setApplying] = useState(false);
   const [doc, setDoc] = useState({ obtained: '', total: '', percentage: '' });
   const [agree, setAgree] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -67,7 +73,10 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
       }
       setRows(r.subjects.map(toRow));
       setDetails(Object.fromEntries(DETAIL_FIELDS.map(([k]) => [k, r.details?.[k] ?? ''])));
-      setLevel(r.level === 'matric' || r.level === 'inter' ? r.level : defaultLevel);
+      // the level is taken from the document; when it is unclear the student must choose it
+      const sure = r.level === 'matric' || r.level === 'inter';
+      setLevel(sure ? r.level : null);
+      setLevelSure(sure);
       setDoc({ obtained: r.total_obtained ?? '', total: r.total_max ?? '', percentage: r.details?.percentage ?? '' });
       setAgree(false);
       setPhase('review');
@@ -101,11 +110,12 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
   const sum = useMemo(() => summarize(rows.map((r) => ({ ...r })), { requireConfirmed: true }), [rows]);
   const mismatch = documentMismatch(sum, doc.obtained === '' ? null : Number(doc.obtained), doc.total === '' ? null : Number(doc.total));
   const blocking = checked.filter((r) => r.status !== 'ok');
-  const canApply = rows.length > 0 && blocking.length === 0 && agree;
+  const canApply = rows.length > 0 && blocking.length === 0 && agree && Boolean(level) && !applying;
 
-  const apply = () => {
+  const apply = async () => {
     if (!canApply) return;
-    onApply?.({
+    setApplying(true);
+    const done = await onApply?.({
       level,
       subjects: rows.map((r) => ({ name: r.name.trim(), obtained: Number(r.obtained), total: Number(r.total) })),
       details: {
@@ -117,7 +127,8 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
         confirmed_at: new Date().toISOString(),
       },
     });
-    remove();
+    setApplying(false);
+    if (done !== false) remove(); // false: the student cancelled (e.g. kept their saved marks)
   };
 
   const statusChip = (r) => ({
@@ -238,12 +249,19 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
             </aside>
 
             <div className="review-main">
+              <div className="scan-summary">
+                <span className="st st-ok"><Icon name="check" size={14} />Scan complete</span>
+                <span><b>{rows.length}</b> subject{rows.length === 1 ? '' : 's'} found</span>
+                <span>{level ? <>Exam: <b>{LEVELS[level]}</b>{levelSure ? ' (read from the DMC)' : ''}</> : <b className="warn-text">Exam level not clear</b>}</span>
+                {blocking.length > 0 && <span className="warn-text"><b>{blocking.length}</b> to check</span>}
+              </div>
               <div className="row-wrap">
                 <span className="field-label">This DMC is for</span>
                 {Object.entries(LEVELS).map(([k, l]) => (
                   <button key={k} type="button" className={`chip${level === k ? ' selected' : ''}`} onClick={() => setLevel(k)}>{l}</button>
                 ))}
               </div>
+              {!level && <InfoBox icon="error" tone="warn">We could not tell from the DMC whether it is Matric or Intermediate. Please choose one above.</InfoBox>}
 
               <div className="table-wrap">
                 <table className="table review-table">
@@ -251,7 +269,7 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
                   <tbody>
                     {checked.map((r) => (
                       <tr key={r.id} className={`rv-${r.status}`}>
-                        <td data-label="Subject"><input value={r.name} onChange={(e) => edit(r.id, 'name', e.target.value)} placeholder="Subject name" aria-label="Subject name" /></td>
+                        <td data-label="Subject"><input list="dmc-subjects" value={r.name} onChange={(e) => edit(r.id, 'name', e.target.value)} placeholder="Subject name" aria-label="Subject name" /></td>
                         <td data-label="Obtained"><input className={r.status === 'invalid' ? 'bad' : ''} inputMode="numeric" value={r.obtained} onChange={(e) => edit(r.id, 'obtained', e.target.value)} placeholder="—" aria-label={`${r.name || 'Subject'} obtained marks`} /></td>
                         <td data-label="Total"><input inputMode="numeric" value={r.total} onChange={(e) => edit(r.id, 'total', e.target.value)} placeholder="—" aria-label={`${r.name || 'Subject'} total marks`} /></td>
                         <td data-label="Read quality">
@@ -274,13 +292,14 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
                   </tbody>
                 </table>
               </div>
+              <datalist id="dmc-subjects">{KNOWN_SUBJECTS.map((n) => <option key={n} value={n} />)}</datalist>
               <Button variant="secondary" size="sm" onClick={addRow}><Icon name="add" size={16} />Add a missing subject</Button>
 
               <div className="calc-grid">
                 <div className="calc">
                   <span className="label-caps">Calculated from verified rows</span>
                   <b className="calc-big">{sum.percent !== null ? `${sum.percent}%` : '—'}</b>
-                  <span className="muted small">{sum.used ? `${sum.obtained} / ${sum.total} · ${sum.used} of ${rows.length} subjects` : 'No verified rows yet'}</span>
+                  <span className="muted small">{sum.used ? `${sum.obtained} / ${sum.total} · unobtained ${sum.total - sum.obtained} · ${sum.used} of ${rows.length} subjects` : 'No verified rows yet'}</span>
                 </div>
                 <div className="calc doc">
                   <span className="label-caps">Printed on the DMC (as read)</span>
@@ -315,7 +334,7 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
                 <p className="small warn-text">{blocking.length} row{blocking.length === 1 ? '' : 's'} still need{blocking.length === 1 ? 's' : ''} attention before the marks can be used.</p>
               )}
               <div className="row-wrap">
-                <Button onClick={apply} disabled={!canApply}><Icon name="check" size={18} />Use these marks</Button>
+                <Button onClick={apply} disabled={!canApply}><Icon name="check" size={18} />{applying ? 'Saving…' : level ? `Save to my ${level === 'matric' ? 'Matric' : 'Intermediate'} record` : 'Choose the exam level first'}</Button>
                 <Button variant="secondary" onClick={scan}><Icon name="refresh" size={16} />Scan again</Button>
                 <Button variant="ghost" onClick={remove}>Discard</Button>
               </div>

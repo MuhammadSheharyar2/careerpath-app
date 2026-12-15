@@ -22,7 +22,7 @@ function ScanCard({ title, text, button, accept = 'image/*,application/pdf', onF
         <input type="file" accept={accept} hidden disabled={state?.busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
       </label>
       {state?.busy && <Progress value={state.progress || 10} />}
-      {state?.text && <p className="small" style={{ color: state.ok === false ? '#D32F2F' : '#0D2B5E' }}>{state.text}</p>}
+      {state?.text && <p className="small" style={{ color: state.ok === false ? 'var(--red)' : 'var(--ink)' }}>{state.text}</p>}
     </div>
   );
 }
@@ -203,7 +203,7 @@ export function TestResults() {
           <h2>Add results</h2>
           {rows.map((r, i) => (
             <div className="card flat" key={i}>
-              <div className="row between"><h3>Test {i + 1}</h3>{rows.length > 1 && <button className="link-btn" style={{ color: '#D32F2F' }} onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>}</div>
+              <div className="row between"><h3>Test {i + 1}</h3>{rows.length > 1 && <button className="link-btn" style={{ color: 'var(--red)' }} onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>}</div>
               <Field label="Test name"><input list="test-names" value={r.test_name} onChange={(e) => setRow(i, 'test_name', e.target.value)} placeholder="e.g. MDCAT 2026" /></Field>
               <div className="two-col">
                 <Field label="Marks obtained"><input inputMode="decimal" value={r.obtained} onChange={(e) => setRow(i, 'obtained', e.target.value)} placeholder="e.g. 152" /></Field>
@@ -228,7 +228,7 @@ export function TestResults() {
             <div className="row between">
               <div className="grow"><b>{t.test_name}</b><div className="muted small">{t.test_date || 'No date'}{t.source !== 'manual' ? ' · scanned' : ''}</div></div>
               <b className="match" style={{ fontSize: 16 }}>{t.obtained} / {t.total}</b>
-              {!readOnly && <button className="icon-btn" aria-label="Delete" onClick={() => remove(t)}><Icon name="delete" size={20} color="#D32F2F" /></button>}
+              {!readOnly && <button className="icon-btn" aria-label="Delete" onClick={() => remove(t)}><Icon name="delete" size={20} color="var(--red)" /></button>}
             </div>
             <div className="row"><Progress value={pct} /><span className="muted small">{pct}%</span></div>
           </div>
@@ -262,7 +262,7 @@ export function MockHome() {
       {order.map((f) => {
         const last = data.attempts.find((a) => a.field === f);
         return (
-          <div className="card" key={f} style={f === data.best?.field ? { border: '2px solid #1565C0' } : undefined}>
+          <div className="card" key={f} style={f === data.best?.field ? { border: '2px solid var(--primary)' } : undefined}>
             <div className="row">
               <Badge icon={f === 'medical' ? 'people' : f === 'business' ? 'work' : f === 'engineering' ? 'settings' : 'school'} size={44} />
               <div className="grow">
@@ -342,7 +342,7 @@ export function MockRun() {
       <Screen title="Mock Test Result">
         <div className="card tint" style={{ alignItems: 'center', textAlign: 'center' }}>
           <span className="label-caps">{MOCK_INFO[field].title}</span>
-          <div style={{ fontSize: 40, fontWeight: 700, color: '#1565C0' }}>{result.score} / {result.total}</div>
+          <div style={{ fontSize: 40, fontWeight: 700, color: 'var(--primary)' }}>{result.score} / {result.total}</div>
           <Progress value={pct} />
           <p>{pct}% · {fmt(result.duration)} taken</p>
           <p className="muted">{band}</p>
@@ -358,9 +358,9 @@ export function MockRun() {
           const ok = chosen === q.answer;
           return (
             <div className="card flat" key={q.id}>
-              <div className="row"><Icon name={ok ? 'check_circle' : 'error'} size={20} color={ok ? '#2E7D32' : '#D32F2F'} /><b className="grow">{i + 1}. {q.q}</b></div>
-              {!ok && <p className="small" style={{ color: '#D32F2F' }}>Your answer: {chosen === undefined ? 'not answered' : q.options[chosen]}</p>}
-              <p className="small" style={{ color: '#2E7D32' }}>Correct: {q.options[q.answer]}</p>
+              <div className="row"><Icon name={ok ? 'check_circle' : 'error'} size={20} color={ok ? 'var(--green)' : 'var(--red)'} /><b className="grow">{i + 1}. {q.q}</b></div>
+              {!ok && <p className="small" style={{ color: 'var(--red)' }}>Your answer: {chosen === undefined ? 'not answered' : q.options[chosen]}</p>}
+              <p className="small" style={{ color: 'var(--green)' }}>Correct: {q.options[q.answer]}</p>
               <p className="muted small">{q.explain}</p>
             </div>
           );
@@ -375,7 +375,7 @@ export function MockRun() {
     <Screen title={`${MOCK_INFO[field].title} Mock Test`}>
       <div className="row between">
         <h3>Question {idx + 1} of {questions.length}</h3>
-        <span className="pill" style={{ background: left < 60 ? 'rgba(211,47,47,.12)' : '#E3F0FF', color: left < 60 ? '#D32F2F' : '#1565C0', fontSize: 13 }}>⏱ {fmt(left)}</span>
+        <span className="pill" style={{ background: left < 60 ? 'rgba(211,47,47,.12)' : 'var(--primary-50)', color: left < 60 ? 'var(--red)' : 'var(--primary)', fontSize: 13 }}>⏱ {fmt(left)}</span>
       </div>
       <Progress value={(answered / questions.length) * 100} />
       <div className="card">
@@ -392,7 +392,7 @@ export function MockRun() {
       <div className="row-wrap">
         {questions.map((x, i) => (
           <button key={x.id} type="button" onClick={() => setIdx(i)} aria-label={`Question ${i + 1}`}
-            style={{ width: 32, height: 32, borderRadius: 8, border: i === idx ? '2px solid #1565C0' : '1px solid rgba(95,107,122,.3)', background: answers[x.id] !== undefined ? '#E3F0FF' : '#fff', cursor: 'pointer', fontSize: 12 }}>
+            style={{ width: 32, height: 32, borderRadius: 8, border: i === idx ? '2px solid var(--primary)' : '1px solid var(--line-strong)', background: answers[x.id] !== undefined ? 'var(--primary-50)' : 'var(--surface-2)', color: 'var(--ink)', cursor: 'pointer', fontSize: 12 }}>
             {i + 1}
           </button>
         ))}

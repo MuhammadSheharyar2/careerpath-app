@@ -110,6 +110,25 @@ function marksInWords(line, afterX) {
   return null;
 }
 
+const NOT_A_SUBJECT = /^(s\.?\s?no|sr|serial|subjects?|theory|practical|total|grand|marks|obtained|max|maximum|in|words?|grade|result|status|remarks?|part|roll|registration|enrol|date|session|certified|checked|print|note|percentage|division)$/i;
+/**
+ * A marks row whose subject is not in our list (e.g. "Tarjama-tul-Quran", "Health & Physical Education").
+ * Only inside the marks table (after a recognised subject row) and only with at least two marks, so
+ * headings, dates and roll numbers are not turned into subjects. These rows are always flagged.
+ */
+function unknownSubject(line, subjects) {
+  if (!subjects.some((x) => x.obtained !== null)) return null;
+  const nameWords = [];
+  for (const w of line.words) {
+    if (markValue(w.text) !== null || /^[-–—|]+$/.test(w.text)) break;
+    nameWords.push(w);
+  }
+  const name = nameWords.map((w) => w.text).join(' ').replace(/[^A-Za-z&().\- ]/g, '').replace(/\s+/g, ' ').trim();
+  const numbers = line.words.filter((w) => markValue(w.text) !== null);
+  if (name.replace(/[^A-Za-z]/g, '').length < 4 || numbers.length < 2 || NOT_A_SUBJECT.test(nameWords[0].text.replace(/[^A-Za-z.]/g, ''))) return null;
+  return { name: titleCase(name), endX: Math.max(...nameWords.map((w) => w.x1)), conf: Math.min(...nameWords.map((w) => w.conf ?? 100)), unknown: true };
+}
+
 /** Finds column positions from header words ("Max", "Obtained", "Total", "Grade"). */
 export function detectColumns(lines) {
   for (let i = 0; i < lines.length; i += 1) {
@@ -215,7 +234,7 @@ export function readMarks(tokens, cols) {
 }
 
 const firstMatch = (text, re) => { const m = text.match(re); return m ? (m[1] || m[0]).trim() : null; };
-const titleCase = (s) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+function titleCase(s) { return s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()); }
 
 /** Student and exam details. Everything is "as read" and shown for checking. */
 export function readDetails(text) {
@@ -284,7 +303,7 @@ export function parseDmcWords(words) {
       grand = grand || readGrandTotal(line);
       continue;
     }
-    const subject = findSubject(line);
+    const subject = findSubject(line) || unknownSubject(line, subjects);
     if (!subject) continue;
     const tokens = line.words
       .filter((w) => w.x0 >= subject.endX - 1)
@@ -308,6 +327,10 @@ export function parseDmcWords(words) {
     const existing = subjects.find((s) => s.name === subject.name);
     if (existing && existing.obtained === null && marks.obtained !== null) subjects.splice(subjects.indexOf(existing), 1);
     else if (existing) { existing.needsCheck = true; existing.note = `${subject.name} appears more than once on the DMC — please check.`; continue; }
+    if (subject.unknown) {
+      marks.needsCheck = true; marks.checked = false;
+      marks.note = `"${subject.name}" is not a subject we recognise — check the name (or choose the right subject) before using it.`;
+    }
     const conf = marks.conf === null ? null : Math.min(marks.conf, subject.conf ?? 100);
     const confidence = confLevel(conf);
     subjects.push({
@@ -320,6 +343,7 @@ export function parseDmcWords(words) {
       note: marks.note,
       checked: Boolean(marks.checked),
       wordsOk: Boolean(marks.wordsOk),
+      ...(subject.unknown ? { unknown: true } : {}),
       cells: tokens.length + dashes,
     });
   }

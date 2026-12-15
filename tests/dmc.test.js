@@ -208,3 +208,22 @@ describe('multi-part SSC layout', () => {
     expect(m.obtained).toBe(148); // never replaced by the words value
   });
 });
+
+describe('subjects we do not recognise', () => {
+  const xs = [300, 360, 420];
+  const r = (y, name, nums) => [...name.split(' ').map((w, i) => W(w, 40 + i * 70, y)), ...nums.map((n, i) => W(String(n), xs[i], y))];
+  it('keeps an unknown subject row (flagged) instead of dropping it, but not headings', () => {
+    const words = [
+      ...line(10, [['Subject', 40], ['Max', 300], ['Total', 420]]),
+      ...r(40, 'English', [100, 80]),
+      ...r(70, 'Health Education', [50, 45]),
+      ...r(100, 'Physics', [100, 77]),
+      ...line(130, [['Date', 40], ['12', 300], ['2021', 360]]),
+    ];
+    const res = parseDmcWords(words);
+    expect(res.subjects.map((s) => s.name)).toEqual(['English', 'Health Education', 'Physics']);
+    const t = res.subjects[1];
+    expect([t.obtained, t.total, t.needsCheck]).toEqual([45, 50, true]);
+    expect(t.note).toMatch(/not a subject we recognise/);
+  });
+});

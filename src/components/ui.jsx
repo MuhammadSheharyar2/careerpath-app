@@ -7,7 +7,7 @@ import {
   Bookmark, BookmarkCheck, Plus, Pencil, Trash2, Link2, CircleHelp, ExternalLink, Menu, X, TrendingUp, Lightbulb, Target,
   ListChecks, Sparkles, ShieldCheck, Info, TriangleAlert, Upload, Camera, FileText, Award, BookOpen, Route, BarChart3,
   RefreshCw, Copy, Check, Clock, Wallet, Star, Heart, Calculator, Activity, KeyRound, Mail, Lock, Layers, Scale, ChevronDown,
-  ScanLine, ImageIcon,
+  ScanLine, ImageIcon, ArrowRight, Play, Brain, Rocket, CloudUpload, Zap,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 
@@ -23,6 +23,7 @@ const ICONS = {
   award: Award, book: BookOpen, route: Route, chart: BarChart3, refresh: RefreshCw, copy: Copy, check: Check, clock: Clock,
   wallet: Wallet, star: Star, heart: Heart, calculator: Calculator, activity: Activity, key: KeyRound, mail: Mail, lock: Lock,
   layers: Layers, scale: Scale, compass: Compass, scan: ScanLine, image: ImageIcon, description: FileText,
+  arrow_right: ArrowRight, play: Play, brain: Brain, rocket: Rocket, cloud_upload: CloudUpload, bolt: Zap,
 };
 
 export function Icon({ name, size = 20, color = 'currentColor', style, strokeWidth = 2 }) {
@@ -34,7 +35,7 @@ export function Logo({ to = '/', size = 34 }) {
   const navigate = useNavigate();
   return (
     <a href={to} className="brand" onClick={(e) => { e.preventDefault(); navigate(to); }}>
-      <span className="brand-mark" style={{ width: size, height: size }}><Icon name="compass" size={Math.round(size * 0.58)} /></span>
+      <span className="brand-mark" style={{ width: size, height: size }}><Icon name="school" size={Math.round(size * 0.6)} /></span>
       CareerPath
     </a>
   );

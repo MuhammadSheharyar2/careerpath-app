@@ -1,22 +1,24 @@
-// Public landing page
+// Public landing page — dark purple design (hero, feature strip, 3 steps, details, call to action).
+// Every claim here is true for the app as it is: no invented user counts, ratings or demo videos.
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, Icon, Logo, Badge, Progress } from '../components/ui';
-import { HeroArt, Reveal, FieldCover, UniMonogram } from '../components/art';
+import { Button, Icon, Logo, Progress } from '../components/ui';
+import { HeroStudent, StudyStack, Reveal, FieldCover, UniMonogram } from '../components/art';
+
+const NAV = [['#top', 'Home'], ['#features', 'Features'], ['#careers', 'Career Guidance'], ['#universities', 'Universities'], ['#about', 'About']];
 
 const FEATURES = [
-  ['scan', 'Smart DMC scanner', 'Photograph your marks certificate. The scanner straightens and cleans the photo, reads the table and flags anything uncertain for you to check.', 'light'],
-  ['assignment', 'Career assessment', '13 short questions about interests, strengths, working style and ambitions. No right or wrong answers.', 'violet'],
-  ['work', 'Explainable recommendations', 'Every match score is broken down into interest, marks, admission chance and parent input — no black box.', 'teal'],
-  ['account_balance', 'University finder', 'Search 50+ Pakistani universities by name, abbreviation, city, degree, fee and merit.', 'amber'],
-  ['target', 'Skill gap & roadmap', 'See which skills each career needs, free resources to learn them and track your progress.', 'green'],
-  ['people', 'Parents included', 'Parents link securely, share budget and city preferences, and follow their child’s progress.', 'light'],
+  ['brain', 'Career Assessment', 'Discover careers that match your interests and skills', '#careers'],
+  ['file', 'Smart DMC Scanner', 'Upload your marksheet and check the marks it reads', '#how'],
+  ['account_balance', 'University Finder', 'Explore universities that fit your merit and budget', '#universities'],
+  ['chart', 'Skill Gap Analysis', 'Know what to learn next, with free resources', '#careers'],
+  ['shield', 'Secure & Private', 'Your data is protected; only you and linked parents see it', '#about'],
 ];
 
 const STEPS = [
-  ['person', 'Create your account', 'Sign up as a student. Parents create their own account and link with a private code.'],
-  ['scan', 'Add marks & take the assessment', 'Scan your DMC or type your marks, then answer the 5-minute career assessment.'],
-  ['sparkles', 'Get explained recommendations', 'See your best-fit careers, why they fit, and what to improve.'],
-  ['route', 'Choose universities & build skills', 'Shortlist universities that match your merit and budget, and follow a skill roadmap.'],
+  ['cloud_upload', 'Upload Your DMC', 'Scan or upload your marksheet, then check and confirm every mark'],
+  ['chart', 'Get Insights', 'Answer the career assessment and see careers that fit — with reasons'],
+  ['rocket', 'Plan Your Future', 'Shortlist universities and follow a skill roadmap'],
 ];
 
 const CAREERS = [
@@ -27,86 +29,129 @@ const CAREERS = [
 
 export function Landing() {
   const navigate = useNavigate();
+  const [menu, setMenu] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [active, setActive] = useState('#top');
+  useEffect(() => {
+    const on = () => {
+      setScrolled(window.scrollY > 8);
+      // highlight the section being read
+      let cur = '#top';
+      for (const [h] of NAV.slice(1)) { const el = document.querySelector(h); if (el && el.getBoundingClientRect().top < 140) cur = h; }
+      setActive(cur);
+    };
+    on(); window.addEventListener('scroll', on, { passive: true });
+    return () => window.removeEventListener('scroll', on);
+  }, []);
+  const go = (hash) => {
+    setMenu(false);
+    document.querySelector(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
-    <div className="public">
-      <header className="pub-nav">
-        <div className="pub-nav-inner">
+    <div className="lp" id="top">
+      <header className={`lp-nav${scrolled ? ' scrolled' : ''}`}>
+        <div className="lp-wrap lp-nav-inner">
           <Logo />
-          <nav className="pub-links" aria-label="Sections">
-            <a href="#features">Features</a><a href="#how">How it works</a><a href="#careers">Careers</a><a href="#universities">Universities</a><a href="#parents">Parents</a>
+          <nav className={`lp-links${menu ? ' open' : ''}`} aria-label="Sections">
+            {NAV.map(([h, l]) => (
+              <a key={h} href={h} className={active === h ? 'active' : ''} aria-current={active === h ? 'true' : undefined} onClick={(e) => { e.preventDefault(); go(h); }}>{l}</a>
+            ))}
+            <span className="lp-links-auth">
+              <Button variant="secondary" onClick={() => navigate('/login')}><Icon name="person" size={18} />Login</Button>
+              <Button onClick={() => navigate('/register')}>Get Started <Icon name="arrow_right" size={18} /></Button>
+            </span>
           </nav>
-          <div className="spacer" />
-          <Button variant="ghost" onClick={() => navigate('/login')}>Log in</Button>
-          <Button onClick={() => navigate('/register')} className="hide-xs">Get started</Button>
+          <div className="lp-nav-cta">
+            <Button variant="secondary" onClick={() => navigate('/login')}><Icon name="person" size={18} />Login</Button>
+            <Button onClick={() => navigate('/register')}>Get Started <Icon name="arrow_right" size={18} /></Button>
+          </div>
+          <button type="button" className="lp-burger" aria-label={menu ? 'Close menu' : 'Open menu'} aria-expanded={menu} onClick={() => setMenu(!menu)}>
+            <Icon name={menu ? 'close' : 'menu'} size={24} />
+          </button>
         </div>
       </header>
 
-      <section className="hero">
-        <div className="container hero-grid">
-          <div className="stack-lg">
-            <span className="hero-pill"><b>New</b>Scan your DMC — every mark checked before it is used</span>
-            <h1>Find the career and university that <em>fit you</em> — with reasons you can understand.</h1>
-            <p className="lead">CareerPath combines your marks, interests, skills and your family’s preferences into clear, explainable recommendations for careers and universities in Pakistan.</p>
-            <div className="hero-cta">
-              <Button size="lg" onClick={() => navigate('/register')}>Start as a student <Icon name="chevron_right" size={18} /></Button>
-              <Button size="lg" variant="secondary" onClick={() => navigate('/register?role=parent')}><Icon name="people" size={18} />I’m a parent</Button>
+      {/* ---------------- hero ---------------- */}
+      <section className="lp-hero">
+        <div className="lp-wrap lp-hero-grid">
+          <div className="lp-hero-copy">
+            <span className="lp-pill"><Icon name="star" size={16} color="#FBBF24" />Your Future. Our Guidance.</span>
+            <h1>
+              Discover Your Perfect <span className="lp-grad">Career Path<svg className="lp-swoosh" viewBox="0 0 300 20" aria-hidden="true"><path d="M4 16 C 80 4, 200 2, 296 8" fill="none" stroke="url(#sw)" strokeWidth="5" strokeLinecap="round" /><defs><linearGradient id="sw"><stop offset="0" stopColor="#8B2BE2" /><stop offset="1" stopColor="#D946EF" /></linearGradient></defs></svg></span> with CareerPath
+            </h1>
+            <p className="lp-lead">Career guidance built on your marks and interests, university recommendations that fit your merit and budget, and complete academic analysis — all in one place.</p>
+            <div className="lp-cta-row">
+              <Button size="lg" onClick={() => navigate('/register')}>Start Your Journey <Icon name="arrow_right" size={18} /></Button>
+              <button type="button" className="lp-play" onClick={() => go('#how')}><span><Icon name="play" size={18} /></span>See How It Works</button>
             </div>
-            <div className="trust">
-              <span><Icon name="check_circle" size={16} />Free to use</span>
-              <span><Icon name="shield" size={16} />Private & secure</span>
-              <span><Icon name="idea" size={16} />Transparent scoring</span>
-            </div>
+            <ul className="lp-trust">
+              <li><Icon name="check_circle" size={16} />Free for students</li>
+              <li><Icon name="people" size={16} />Parents can link</li>
+              <li><Icon name="idea" size={16} />Every score explained</li>
+            </ul>
           </div>
-          <HeroArt />
+          <div className="lp-hero-art">
+            <HeroStudent />
+            <button type="button" className="lp-float f1" onClick={() => go('#careers')}><Icon name="chart" size={30} /><span>Know Your<br />Strengths</span></button>
+            <button type="button" className="lp-float f2" onClick={() => go('#careers')}><Icon name="target" size={30} /><span>Get Career<br />Recommendations</span></button>
+            <button type="button" className="lp-float f3" onClick={() => go('#universities')}><Icon name="account_balance" size={30} /><span>Find Your<br /><small>Ideal University</small></span></button>
+          </div>
         </div>
-        <div className="container" style={{ marginTop: 36 }}>
-          <Reveal className="stats-band">
-            <div><b>9</b><span>career paths explained</span></div>
-            <div><b>50+</b><span>universities to search</span></div>
-            <div><b>13</b><span>assessment questions</span></div>
-            <div><b>100%</b><span>of scores explained</span></div>
+
+        <div className="lp-wrap">
+          <Reveal className="lp-strip" id="features">
+            {FEATURES.map(([icon, title, text, href]) => (
+              <a key={title} href={href} className="lp-strip-item" onClick={(e) => { e.preventDefault(); go(href); }}>
+                <span className="lp-strip-ico"><Icon name={icon} size={30} /></span>
+                <span><b>{title}</b><span>{text}</span></span>
+              </a>
+            ))}
           </Reveal>
         </div>
       </section>
 
-      <section className="section" id="features">
-        <div className="container">
-          <Reveal className="section-head"><span className="eyebrow">Features</span><h2>Everything you need to decide what comes after intermediate</h2><p className="muted">Built around the real Pakistani admission process: boards, groups, aggregates, entry tests and fees.</p></Reveal>
-          <div className="grid-3">
-            {FEATURES.map(([icon, title, text, tone], i) => (
-              <Reveal className="feature-card" key={title} delay={i * 70}><Badge icon={icon} tone={tone} size={46} /><h3>{title}</h3><p className="muted">{text}</p></Reveal>
-            ))}
-          </div>
+      {/* ---------------- 3 steps ---------------- */}
+      <section className="lp-section" id="how">
+        <div className="lp-wrap lp-how">
+          <StudyStack />
+          <Reveal className="lp-how-main">
+            <div className="lp-kicker"><span>How It Works</span></div>
+            <h2>Just 3 Simple Steps</h2>
+            <ol className="lp-steps">
+              {STEPS.map(([icon, t, d], i) => (
+                <li key={t}>
+                  <span className="lp-step-num">{i + 1}</span>
+                  <span className="lp-step-ico"><Icon name={icon} size={34} strokeWidth={1.6} /></span>
+                  <b>{t}</b>
+                  <span>{d}</span>
+                  {i < STEPS.length - 1 && <span className="lp-step-arrow"><Icon name="arrow_right" size={22} /></span>}
+                </li>
+              ))}
+            </ol>
+          </Reveal>
+          <Reveal className="lp-ready" delay={120}>
+            <b><span className="lp-bolt"><Icon name="bolt" size={18} /></span>Ready to Shape Your Future?</b>
+            <p>Create your free account — your first recommendations take about 10 minutes.</p>
+            <Button onClick={() => navigate('/register')}>Get Started Now <Icon name="arrow_right" size={18} /></Button>
+          </Reveal>
         </div>
       </section>
 
-      <section className="section alt" id="how">
-        <div className="container">
-          <Reveal className="section-head"><span className="eyebrow">How it works</span><h2>Four steps from marks to a plan</h2><p className="muted">About 10 minutes to your first recommendations.</p></Reveal>
-          <div className="grid-4">
-            {STEPS.map(([icon, t, d], i) => (
-              <Reveal className="how-step" key={t} delay={i * 90}>
-                <div className="row between"><span className="how-num">{i + 1}</span><Icon name={icon} size={22} color="var(--violet)" /></div>
-                <h3>{t}</h3><p className="muted">{d}</p>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="section" id="careers">
-        <div className="container split">
+      {/* ---------------- careers ---------------- */}
+      <section className="lp-section" id="careers">
+        <div className="lp-wrap split">
           <Reveal className="stack-lg">
-            <span className="eyebrow">Career recommendations</span>
-            <h2 style={{ fontSize: 30, fontWeight: 800 }}>Ranked careers, each with its reasons</h2>
+            <span className="lp-eyebrow">Career Guidance</span>
+            <h2 className="lp-h2">Ranked careers, each with its reasons</h2>
             <p className="muted">Your score for every career is a weighted mix of your interests (35), key-subject marks (20), admission chance (25), specialisation answers (10) and your parents’ preference (10). Open any career to see exactly how it was calculated and what to improve.</p>
             <ul className="check-list">
-              {['Suitability and admission eligibility shown separately', 'Compare two or three careers side by side', 'Skills, subjects and future opportunities for each career'].map((t) => <li key={t}><Icon name="check_circle" size={18} />{t}</li>)}
+              {['Suitability and admission eligibility shown separately', 'Compare two or three careers side by side', 'Skill gap and a free learning roadmap for each career'].map((t) => <li key={t}><Icon name="check_circle" size={18} />{t}</li>)}
             </ul>
             <div><Link to="/methodology" className="view-link">See the scoring method <Icon name="chevron_right" size={16} /></Link></div>
           </Reveal>
           <Reveal className="showcase" delay={120} aria-label="Example recommendations (illustration)">
-            <span className="label-caps">Example — your top careers</span>
+            <span className="label-caps">Example — top careers</span>
             {CAREERS.map(([field, name, match, parts]) => (
               <div className="career-mini" key={name} style={{ cursor: 'default' }}>
                 <FieldCover field={field} height={64} />
@@ -114,18 +159,20 @@ export function Landing() {
                 <b className="match" style={{ fontSize: 18 }}>{match}%</b>
               </div>
             ))}
+            <span className="small muted">Illustration — your results depend on your own marks and answers.</span>
           </Reveal>
         </div>
       </section>
 
-      <section className="section alt" id="universities">
-        <div className="container split rev">
+      {/* ---------------- universities ---------------- */}
+      <section className="lp-section" id="universities">
+        <div className="lp-wrap split rev">
           <Reveal className="stack-lg">
-            <span className="eyebrow">University discovery</span>
-            <h2 style={{ fontSize: 30, fontWeight: 800 }}>Search the way you talk — “FAST”, “NUST”, “GIKI”</h2>
-            <p className="muted">Abbreviations and full names both work. Filter by city, public or private, degree, fee, merit and hostel. Recommended universities are scored on your degree, merit, family budget, city and hostel needs.</p>
+            <span className="lp-eyebrow">University Finder</span>
+            <h2 className="lp-h2">Search the way you talk — “FAST”, “NUST”, “GIKI”</h2>
+            <p className="muted">Abbreviations and full names both work. Filter 40+ Pakistani universities by city, sector, degree, fee, merit and hostel. Recommended universities are scored on your degree, merit, family budget, city and hostel needs.</p>
             <ul className="check-list">
-              {['Fit score you can open and read', 'Shortlist and compare universities', 'Fee and merit figures clearly labelled when they are indicative'].map((t) => <li key={t}><Icon name="check_circle" size={18} />{t}</li>)}
+              {['A fit score you can open and read', 'Shortlist and compare universities', 'Fee and merit figures labelled when they are indicative'].map((t) => <li key={t}><Icon name="check_circle" size={18} />{t}</li>)}
             </ul>
           </Reveal>
           <Reveal className="showcase" delay={120} aria-label="Example university search (illustration)">
@@ -143,42 +190,33 @@ export function Landing() {
         </div>
       </section>
 
-      <section className="section">
-        <div className="container grid-2" style={{ gap: 24 }}>
-          <Reveal className="card pad-lg" id="students">
-            <Badge icon="school" size={48} />
-            <h2>For students</h2>
-            <ul className="check-list">
-              {['Know which careers suit your marks and interests — and why', 'See your real admission chances before applying', 'Compare careers side by side', 'Get a skill roadmap with free learning resources', 'Shortlist and save universities'].map((t) => <li key={t}><Icon name="check_circle" size={18} />{t}</li>)}
-            </ul>
-            <div><Button onClick={() => navigate('/register')}>Create student account</Button></div>
-          </Reveal>
-          <Reveal className="card pad-lg" id="parents" delay={100}>
-            <Badge icon="people" size={48} tone="teal" />
-            <h2>For parents</h2>
-            <ul className="check-list">
-              {['Link to your child securely with their private code', 'Share preferred fields, budget, city and hostel needs', 'See recommendations that respect your budget', 'Follow your child’s progress and skill development', 'Simple language — no technical knowledge needed'].map((t) => <li key={t}><Icon name="check_circle" size={18} />{t}</li>)}
-            </ul>
-            <div><Button variant="secondary" onClick={() => navigate('/register?role=parent')}>Create parent account</Button></div>
-          </Reveal>
-        </div>
-      </section>
-
-      <section className="section" style={{ paddingTop: 0 }}>
-        <div className="container">
-          <Reveal className="cta-band">
-            <h2>Ready to plan your future?</h2>
-            <p>It takes about 10 minutes to get your first recommendations.</p>
-            <div className="hero-cta">
-              <Button size="lg" onClick={() => navigate('/register')}>Get started free</Button>
-              <Button size="lg" variant="secondary" onClick={() => navigate('/login')}>Log in</Button>
-            </div>
-          </Reveal>
+      {/* ---------------- about: students & parents ---------------- */}
+      <section className="lp-section" id="about">
+        <div className="lp-wrap">
+          <Reveal className="lp-center-head"><span className="lp-eyebrow">About CareerPath</span><h2 className="lp-h2">Made for students — and the families who support them</h2><p className="muted">Built around the real Pakistani admission process: boards, groups, aggregates, entry tests and fees. Recommendations are guidance, not a final decision.</p></Reveal>
+          <div className="grid-2" style={{ gap: 20 }}>
+            <Reveal className="lp-card">
+              <span className="lp-strip-ico"><Icon name="school" size={28} /></span>
+              <h3>For students</h3>
+              <ul className="check-list">
+                {['Know which careers suit your marks and interests — and why', 'See your admission chances before applying', 'Scan your DMC instead of typing every mark', 'Get a skill roadmap with free learning resources'].map((t) => <li key={t}><Icon name="check_circle" size={18} />{t}</li>)}
+              </ul>
+              <div><Button onClick={() => navigate('/register')}>Create student account</Button></div>
+            </Reveal>
+            <Reveal className="lp-card" delay={100}>
+              <span className="lp-strip-ico"><Icon name="people" size={28} /></span>
+              <h3>For parents</h3>
+              <ul className="check-list">
+                {['Link to your child securely with their private code', 'Share preferred fields, budget, city and hostel needs', 'See recommendations that respect your budget', 'Follow your child’s progress'].map((t) => <li key={t}><Icon name="check_circle" size={18} />{t}</li>)}
+              </ul>
+              <div><Button variant="secondary" onClick={() => navigate('/register?role=parent')}>Create parent account</Button></div>
+            </Reveal>
+          </div>
         </div>
       </section>
 
       <footer className="footer">
-        <div className="container footer-inner">
+        <div className="lp-wrap footer-inner">
           <Logo />
           <span>Recommendations are guidance, not a final decision. University fees and merit are indicative — always check official websites.</span>
           <span><Link to="/methodology">How scoring works</Link> · <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link></span>

@@ -16,13 +16,13 @@ function AuthLayout({ title, subtitle, children }) {
         <Logo />
         <div className="stack">
           <h2>Smart career guidance, explained step by step.</h2>
-          <ul className="check-list" style={{ color: '#C7D2E8' }}>
+          <ul className="check-list" style={{ color: '#D6D2DE' }}>
             {['Recommendations based on marks, interests and parent input', 'Admission chances against real merit lists', 'Universities that fit your budget and city', 'A skill roadmap for every career'].map((t) => (
-              <li key={t}><Icon name="check_circle" size={18} color="#6EE7B7" />{t}</li>
+              <li key={t}><Icon name="check_circle" size={18} color="#E879F9" />{t}</li>
             ))}
           </ul>
         </div>
-        <p className="small" style={{ color: '#8FA0C2' }}>Recommendations are guidance, not a final decision.</p>
+        <p className="small" style={{ color: '#B8B4C2' }}>Recommendations are guidance, not a final decision.</p>
       </aside>
       <main className="auth-main">
         <div className="auth-card">

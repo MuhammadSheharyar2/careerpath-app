@@ -100,7 +100,10 @@ const inferGroup = (level, names) => {
 const rowsForGroup = (level, key, oldRows = [], part = 'full') => {
   const rows = schemeFor(level, key, part).map((s) => {
     const old = oldRows.find((o) => o.name === s.name);
-    return { name: s.name, kind: s.kind, obtained: old?.obtained ?? '', total: String(s.total) };
+    // a subject that already has marks keeps its own total (boards differ, e.g. Biology 150 vs 100);
+    // otherwise the group's usual total is used
+    const keep = old && old.obtained !== '' && Number(old.total) > 0;
+    return { name: s.name, kind: s.kind, obtained: old?.obtained ?? '', total: keep ? String(old.total) : String(s.total) };
   });
   // Subjects of the other groups (e.g. Biology when Computer Science is chosen) are dropped
   const otherGroupSubjects = new Set(GROUPS[level].flatMap((x) => x.subjects.map((s) => s.name)));
@@ -114,13 +117,15 @@ const otherGroupFor = (level, key, name) => GROUPS[level].find((g) => g.key !== 
   && !(groupOf(level, key)?.subjects || []).some((s) => s.name.toLowerCase() === name.toLowerCase()));
 
 // The subject rows for one level, filled with any saved marks
-const levelForm = (saved, level, savedTotal) => {
+const levelForm = (saved, level, savedTotal, fromDmc = false) => {
   const mine = saved.filter((s) => (s.level || 'matric') === level)
     .map((s) => ({ name: s.name, obtained: toForm(s.obtained), total: toForm(s.total) }));
   // Inter saved out of ~550, or without Pakistan Studies -> 1st year only
   const part = level === 'inter' && (Number(savedTotal) && Number(savedTotal) <= 600
     || (mine.length && !mine.some((s) => s.name === 'Pakistan Studies'))) ? 'part1' : level === 'inter' && mine.length ? 'full' : 'part1';
   const group = inferGroup(level, mine.map((s) => s.name));
+  // marks from a confirmed DMC: show exactly the DMC's subjects (no empty template rows to fill)
+  if (group && fromDmc) return { group, part, subjects: rowsForGroup(level, group, mine, part).filter((r) => mine.some((m) => m.name === r.name)) };
   if (group) return { group, part, subjects: rowsForGroup(level, group, mine, part) };
   // No group yet: show no subjects until the student chooses one
   return { group: null, part, subjects: mine.filter((s) => s.obtained !== '') };
@@ -157,11 +162,38 @@ const sumSubjects = (rows) => {
   };
 };
 
+// A level's form rebuilt from a confirmed DMC: the DMC is the full list for that level, so its group comes
+// from the DMC's subjects and marks typed earlier for that level are not kept.
+const scannedLevel = (lv, level, subjects) => {
+  let base = lv;
+  // Inter DMC with ~1100 total or 200-mark subjects = both years; otherwise 1st year only
+  if (level === 'inter') {
+    const part = subjects.reduce((a, x) => a + x.total, 0) > 700 || subjects.some((x) => x.total >= 150) ? 'full' : 'part1';
+    if (part !== base.part) base = { ...base, part, subjects: base.group ? rowsForGroup(level, base.group, base.subjects, part) : base.subjects };
+  }
+  // The DMC is the full list for this level: the group comes from its subjects, and old marks are not kept
+  const guessed = inferGroup(level, subjects.map((x) => x.name));
+  if (guessed && guessed !== base.group) base = { ...base, group: guessed, subjects: rowsForGroup(level, guessed, [], base.part) };
+  const onDmc = (x) => subjects.some((sub) => sub.name.toLowerCase() === x.name.toLowerCase());
+  // only the DMC's subjects: a group subject the DMC does not have (e.g. a newer compulsory subject) is
+  // left out instead of showing as an empty row the student would be asked to fill
+  const rows = base.subjects.filter(onDmc).map((x) => ({ ...x, obtained: '' }));
+  for (const sub of subjects) {
+    const row = rows.find((x) => x.name.toLowerCase() === sub.name.toLowerCase());
+    if (row) { row.obtained = String(sub.obtained); row.total = String(sub.total); }
+    else rows.push({ name: sub.name, obtained: String(sub.obtained), total: String(sub.total), kind: base.group ? 'extra' : undefined });
+  }
+  return { ...base, subjects: rows };
+};
+
 export function AcademicRecord() {
   const { profile, studentId } = useAuth();
   const navigate = useNavigate();
-  const { toast } = useUI();
+  const { toast, confirm } = useUI();
   const readOnly = profile.role !== 'student';
+  const [savedRec, setSavedRec] = useState({}); // what is in the database now
+  const [scanDone, setScanDone] = useState(null); // last confirmed scan: shown as a banner
+  const [dirty, setDirty] = useState(false); // typed changes not saved yet
   const [tab, setTab] = useState('matric');
   const [form, setForm] = useState(null);
   const [invalid, setInvalid] = useState(null);
@@ -177,10 +209,12 @@ export function AcademicRecord() {
     const r = data || {};
     const saved = r.subjects || [];
     setForm({
-      matric: { obtained: toForm(r.matric_obtained), total: toForm(r.matric_total ?? 1100), ...levelForm(saved, 'matric', r.matric_total) },
-      inter: { obtained: toForm(r.inter_obtained), total: toForm(r.inter_total ?? 1100), ...levelForm(saved, 'inter', r.inter_total) },
+      matric: { obtained: toForm(r.matric_obtained), total: toForm(r.matric_total ?? 1100), ...levelForm(saved, 'matric', r.matric_total, Boolean(r.dmc_details?.matric?.confirmed_at)) },
+      inter: { obtained: toForm(r.inter_obtained), total: toForm(r.inter_total ?? 1100), ...levelForm(saved, 'inter', r.inter_total, Boolean(r.dmc_details?.inter?.confirmed_at)) },
     });
     setDmc(r.dmc_details || {});
+    setSavedRec(r);
+    setDirty(false);
     if (r.inter_obtained !== null && r.inter_obtained !== undefined) setTab('inter');
   }, [loading, error, data]);
 
@@ -193,15 +227,15 @@ export function AcademicRecord() {
   const sum = levelTotals(cur);
   const shownObtained = sum?.filledAny ? String(sum.obtained) : cur.group ? '' : cur.obtained;
   const shownTotal = sum ? String(sum.fullTotal) : cur.total;
-  const chooseGroup = (key) => setForm((f) => ({ ...f, [tab]: { ...f[tab], group: key, subjects: rowsForGroup(tab, key, f[tab].subjects, f[tab].part) } }));
-  const choosePart = (part) => setForm((f) => ({
+  const chooseGroup = (key) => setDirty(true) || setForm((f) => ({ ...f, [tab]: { ...f[tab], group: key, subjects: rowsForGroup(tab, key, f[tab].subjects, f[tab].part) } }));
+  const choosePart = (part) => setDirty(true) || setForm((f) => ({
     // Part-I and full-year marks are out of different totals, so the subject marks start empty again
     ...f, inter: { ...f.inter, part, subjects: f.inter.group ? rowsForGroup('inter', f.inter.group, f.inter.subjects.map((s) => (s.kind === 'extra' ? s : { ...s, obtained: '' })), part) : f.inter.subjects },
   }));
   const pctNow = sum?.count ? percent(sum.obtained, sum.total) : null;
   const bad = (o, t) => o !== '' && t !== '' && Number(o) > Number(t);
 
-  const setSubject = (i, k, v) => setForm((f) => ({
+  const setSubject = (i, k, v) => setDirty(true) || setForm((f) => ({
     ...f, [tab]: { ...f[tab], subjects: f[tab].subjects.map((s, j) => (j === i ? { ...s, [k]: digits(v) } : s)) },
   }));
   // Add an extra subject (with its marks) to the current level
@@ -214,6 +248,7 @@ export function AcademicRecord() {
     if (newSub.total === '' || Number(newSub.total) <= 0) { setAddMsg({ ok: false, text: 'Enter the total marks for this subject (e.g. 100).' }); return; }
     if (newSub.obtained !== '' && Number(newSub.obtained) > Number(newSub.total)) { setAddMsg({ ok: false, text: 'Obtained marks cannot be more than total marks.' }); return; }
     const existing = cur.subjects.findIndex((s) => s.name.toLowerCase() === name.toLowerCase());
+    setDirty(true);
     setForm((f) => {
       const rows = f[tab].subjects.map((s) => ({ ...s }));
       if (existing >= 0) rows[existing] = { ...rows[existing], obtained: newSub.obtained || rows[existing].obtained, total: rows[existing].kind && rows[existing].kind !== 'extra' ? rows[existing].total : newSub.total };
@@ -229,32 +264,45 @@ export function AcademicRecord() {
 
   // Marks the student confirmed in the DMC scanner's review screen. They fill the form;
   // they are saved only when the student presses Save.
-  const applyScan = ({ level, subjects, details }) => {
-    setForm((f) => {
-      let base = f[level];
-      // Inter DMC with ~1100 total or 200-mark subjects = both years; otherwise 1st year only
-      if (level === 'inter') {
-        const part = subjects.reduce((a, x) => a + x.total, 0) > 700 || subjects.some((x) => x.total >= 150) ? 'full' : 'part1';
-        if (part !== base.part) base = { ...base, part, subjects: base.group ? rowsForGroup(level, base.group, base.subjects, part) : base.subjects };
-      }
-      // The DMC is the full list for this level: the group comes from its subjects, and old marks are not kept
-      const guessed = inferGroup(level, subjects.map((x) => x.name));
-      if (guessed && guessed !== base.group) base = { ...base, group: guessed, subjects: rowsForGroup(level, guessed, [], base.part) };
-      const onDmc = (x) => subjects.some((sub) => sub.name.toLowerCase() === x.name.toLowerCase());
-      const rows = base.subjects
-        .filter((x) => x.kind !== 'extra' || onDmc(x))
-        .map((x) => ({ ...x, obtained: '' })); // subjects not on the DMC stay empty, not counted
-      for (const sub of subjects) {
-        const row = rows.find((x) => x.name.toLowerCase() === sub.name.toLowerCase());
-        if (row) { row.obtained = String(sub.obtained); row.total = String(sub.total); }
-        else rows.push({ name: sub.name, obtained: String(sub.obtained), total: String(sub.total), kind: base.group ? 'extra' : undefined });
-      }
-      return { ...f, [level]: { ...base, subjects: rows } };
-    });
-    setDmc((d) => ({ ...d, [level]: details }));
+  // Marks the student confirmed in the DMC scanner's review screen. They replace that level's marks in
+  // the form and are saved for that level straight away (the other level is not touched), so the scanner
+  // and this page always show the same academic record. Saved marks are only replaced after asking.
+  const applyScan = async ({ level, subjects, details }) => {
+    const hadSaved = (savedRec.subjects || []).some((x) => (x.level || 'matric') === level) || savedRec[`${level}_obtained`] != null;
+    if (hadSaved) {
+      const ok = await confirm({
+        title: `Replace your saved ${LEVELS[level]} marks?`,
+        text: `Your saved ${LEVELS[level]} marks will be replaced by the ${subjects.length} subjects you just confirmed. Your ${LEVELS[level === 'matric' ? 'inter' : 'matric']} marks are not changed.`,
+        confirmLabel: 'Replace marks',
+      });
+      if (!ok) return false;
+    }
+    const lvForm = scannedLevel(form[level], level, subjects);
+    const nextDmc = { ...dmc, [level]: details };
+    setForm((f) => ({ ...f, [level]: lvForm }));
+    setDmc(nextDmc);
     setTab(level);
-    toast(`${subjects.length} subjects added to ${LEVELS[level]}. Check the table below, then press Save.`, 'success');
-    setTimeout(() => document.getElementById('marks-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+    setSaveError('');
+    const t = levelTotals(lvForm);
+    const rows = lvForm.subjects.filter((x) => x.obtained !== '' && checkRow(x).status === 'valid')
+      .map((x) => ({ name: x.name, obtained: Number(x.obtained), total: Number(x.total), level }));
+    const record = {
+      [`${level}_obtained`]: t.obtained,
+      [`${level}_total`]: t.total,
+      subjects: [...(savedRec.subjects || []).filter((x) => (x.level || 'matric') !== level), ...rows],
+      dmc_details: { ...(savedRec.dmc_details || {}), [level]: details },
+    };
+    try {
+      await saveAcademic(studentId, record);
+      setSavedRec((r) => ({ ...r, ...record }));
+      setScanDone({ level, count: rows.length, obtained: t.obtained, total: t.total, saved: true });
+      toast(`Your scanned marks have been transferred to your ${LEVELS[level]} record and saved.`, 'success');
+    } catch (e) {
+      setScanDone({ level, count: rows.length, obtained: t.obtained, total: t.total, saved: false });
+      setSaveError(`Your scanned marks were filled in below but could not be saved yet: ${e.message}. Press Save to try again.`);
+    }
+    setTimeout(() => document.getElementById('scan-result')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+    return true;
   };
 
   const levelResult = (lv) => {
@@ -297,6 +345,7 @@ export function AcademicRecord() {
           .map((s) => ({ name: s.name, obtained: Number(s.obtained), total: Number(s.total), level: lv }))),
         dmc_details: dmc,
       });
+      setDirty(false);
       navigate('/assessment');
     } catch (e) { setSaveError(e.message); } finally { setBusy(false); }
   };
@@ -327,7 +376,23 @@ export function AcademicRecord() {
           onManual={() => document.getElementById('marks-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
         />
       )}
-      {dmc[tab]?.confirmed_at && (
+      {scanDone && (
+        <div id="scan-result" className={`scan-result card ${scanDone.saved ? 'ok' : 'warn'}`}>
+          <span className="scan-result-ico"><Icon name={scanDone.saved ? 'check_circle' : 'error'} size={26} /></span>
+          <div className="grow">
+            <b>{scanDone.saved ? `Your scanned marks have been transferred to your ${LEVELS[scanDone.level]} record.` : `Your scanned marks were filled into ${LEVELS[scanDone.level]} but are not saved yet.`}</b>
+            <p className="small muted">
+              {scanDone.count} subjects · {scanDone.obtained} / {scanDone.total}
+              {scanDone.total ? ` · ${percent(scanDone.obtained, scanDone.total)}%` : ''}
+              {scanDone.saved ? ' · Saved — your dashboard and recommendations now use these marks.' : ''}
+            </p>
+          </div>
+          <Button variant="secondary" size="sm" onClick={() => { setTab(scanDone.level); setTimeout(() => document.getElementById('marks-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}>
+            View {scanDone.level === 'matric' ? 'Matric' : 'Intermediate'} marks
+          </Button>
+        </div>
+      )}
+      {dmc[tab]?.confirmed_at && !(scanDone && scanDone.level === tab) && (
         <InfoBox icon="check_circle" tone="success">
           {LEVELS[tab]} marks were taken from a scanned DMC{dmc[tab].board ? ` (${dmc[tab].board}${dmc[tab].year ? `, ${dmc[tab].year}` : ''})` : ''} and confirmed by you.
           {dmc[tab].printed_total_obtained ? ` Printed total: ${dmc[tab].printed_total_obtained}${dmc[tab].printed_total_max ? ` / ${dmc[tab].printed_total_max}` : ''}.` : ''}
@@ -337,6 +402,7 @@ export function AcademicRecord() {
       <div id="marks-form" />
       <div className="row-wrap">
         {Object.entries(LEVELS).map(([k, l]) => <Chip key={k} selected={tab === k} onClick={() => setTab(k)}>{l}</Chip>)}
+        {!readOnly && <span className={`save-state ${dirty ? 'dirty' : 'saved'}`}>{dirty ? 'Unsaved changes' : (savedRec.updated_at || scanDone?.saved) ? 'Saved' : 'Not saved yet'}</span>}
       </div>
       {tab === 'inter' && (
         <InfoBox icon="error">
@@ -381,8 +447,13 @@ export function AcademicRecord() {
                     {{ compulsory: 'Compulsory subjects', group: 'Group subjects', extra: 'Extra subjects' }[s.kind]}
                   </td></tr>
                 )}
-                <tr>
-                  <td style={{ paddingTop: 14 }}>{s.name}</td>
+                <tr className={bad(s.obtained, s.total) ? 'row-bad' : ''}>
+                  <td style={{ paddingTop: 14 }}>
+                    {s.name}
+                    {s.obtained !== '' && checkRow(s).status !== 'valid' && (
+                      <div className="row-err" role="alert">{checkRow(s).errors[0]} Not counted until corrected.</div>
+                    )}
+                  </td>
                   <td style={{ textAlign: 'center' }}><input className={bad(s.obtained, s.total) ? 'bad' : ''} inputMode="numeric" value={s.obtained} onChange={(e) => setSubject(i, 'obtained', e.target.value)} placeholder="—" disabled={readOnly} aria-label={`${s.name} obtained`} /></td>
                   <td style={{ textAlign: 'center' }}><input inputMode="numeric" value={s.total} onChange={(e) => setSubject(i, 'total', e.target.value)} disabled={readOnly} readOnly={Boolean(cur.group) && s.kind !== 'extra'} aria-label={`${s.name} total`} /></td>
                 </tr>
@@ -390,7 +461,10 @@ export function AcademicRecord() {
             ))}
             {sum && (
               <tr>
-                <td style={{ paddingTop: 10 }}><b>Total</b>{sum.count < sum.rows && <div className="muted small">{sum.count} of {sum.rows} subjects counted</div>}</td>
+                <td style={{ paddingTop: 10 }}>
+                  <b>Total</b>{sum.count < sum.rows && <div className="muted small">{sum.count} of {sum.rows} subjects counted</div>}
+                  {sum.count > 0 && <div className="muted small">Unobtained marks: {sum.total - sum.obtained}</div>}
+                </td>
                 <td style={{ textAlign: 'center', paddingTop: 10 }}><b>{sum.obtained}</b></td>
                 <td style={{ textAlign: 'center', paddingTop: 10 }}><b>{sum.total}</b></td>
               </tr>
@@ -398,7 +472,7 @@ export function AcademicRecord() {
           </tbody>
         </table>
         {!readOnly && (
-          <form className="stack-sm" style={{ padding: '12px 0 8px', borderTop: '1px solid rgba(95,107,122,.15)', marginTop: 4 }} onSubmit={addSubject}>
+          <form className="stack-sm" style={{ padding: '12px 0 8px', borderTop: '1px solid var(--line-strong)', marginTop: 4 }} onSubmit={addSubject}>
             <h3>Add an extra subject</h3>
             <div className="row-wrap">
               {EXTRA_SUBJECTS.filter((x) => !cur.subjects.some((s) => s.name === x)).map((x) => (
@@ -410,7 +484,7 @@ export function AcademicRecord() {
               <Field label="Obtained"><input inputMode="numeric" value={newSub.obtained} onChange={(e) => setNewSub({ ...newSub, obtained: digits(e.target.value) })} placeholder="e.g. 78" aria-label="New subject obtained marks" /></Field>
               <Field label="Total"><input inputMode="numeric" value={newSub.total} onChange={(e) => setNewSub({ ...newSub, total: digits(e.target.value) })} placeholder="100" aria-label="New subject total marks" /></Field>
             </div>
-            {addMsg && <p className="small" style={{ color: addMsg.ok ? '#2E7D32' : '#D32F2F' }}>{addMsg.text}</p>}
+            {addMsg && <p className="small" style={{ color: addMsg.ok ? 'var(--green)' : 'var(--red)' }}>{addMsg.text}</p>}
             <p className="muted small">To remove an added subject, clear its obtained marks in the table and save.</p>
             <Button type="submit" variant="secondary"><Icon name="add" size={18} />Add Subject</Button>
           </form>
@@ -654,7 +728,7 @@ export function Done() {
       </div>
       <div className="card tint">
         {items.map(([t, ok]) => (
-          <div className="row" key={t}><Icon name={ok ? 'check_circle' : 'clock'} size={20} color={ok ? 'var(--green)' : 'var(--subtle)'} /><span className="muted" style={{ color: ok ? '#0D2B5E' : undefined }}>{t}</span></div>
+          <div className="row" key={t}><Icon name={ok ? 'check_circle' : 'clock'} size={20} color={ok ? 'var(--green)' : 'var(--subtle)'} /><span className="muted" style={{ color: ok ? 'var(--ink)' : undefined }}>{t}</span></div>
         ))}
       </div>
       <Button size="lg" onClick={() => navigate('/careers')}>View recommendations</Button>

@@ -57,69 +57,87 @@ export function BarChart({ data, max = 100, unit = '%' }) {
   );
 }
 
-// ---------------------------------------------------------------- shared gradient defs
-const Defs = ({ id }) => (
-  <defs>
-    <linearGradient id={`${id}-brand`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#2453D6" /><stop offset="1" stopColor="#7C3AED" /></linearGradient>
-    <linearGradient id={`${id}-teal`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#14B8A6" /><stop offset="1" stopColor="#2563EB" /></linearGradient>
-    <linearGradient id={`${id}-warm`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#F59E0B" /><stop offset="1" stopColor="#EF6C4D" /></linearGradient>
-    <linearGradient id={`${id}-glass`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FFFFFF" /><stop offset="1" stopColor="#EEF2FF" /></linearGradient>
-    <filter id={`${id}-shadow`} x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="12" floodColor="#1E2A78" floodOpacity=".16" /></filter>
-  </defs>
-);
-
-/** Landing hero: a student's path from marks to career, with floating insight cards. */
-export function HeroArt() {
-  const id = 'hero';
+// ---------------------------------------------------------------- landing hero: student
+/**
+ * A student holding books in front of a glowing purple shape, with a paper plane on a dashed path.
+ * Flat vector art drawn for CareerPath (no photos of real people).
+ */
+export function HeroStudent() {
   return (
-    <svg className="hero-art" viewBox="0 0 560 480" role="img" aria-label="Illustration: a student following a path from marks to a career and university">
-      <Defs id={id} />
-      <circle cx="300" cy="250" r="200" fill="url(#hero-brand)" opacity=".08" />
-      <circle cx="420" cy="120" r="70" fill="url(#hero-teal)" opacity=".12" />
-      {/* path */}
-      <path d="M60 420 C 160 400, 170 300, 260 300 S 380 240, 420 150" fill="none" stroke="url(#hero-brand)" strokeWidth="6" strokeLinecap="round" strokeDasharray="2 14" />
-      {[[60, 420], [260, 300], [420, 150]].map(([x, y], i) => (
-        <g key={x}><circle cx={x} cy={y} r="16" fill="#fff" stroke={i === 2 ? '#7C3AED' : '#2453D6'} strokeWidth="5" /><circle cx={x} cy={y} r="6" fill={i === 2 ? '#7C3AED' : '#2453D6'} /></g>
-      ))}
-      {/* graduation cap at the goal */}
-      <g transform="translate(392 70)">
-        <path d="M28 0 L58 14 L28 28 L-2 14 Z" fill="#0F1E3D" />
-        <path d="M12 20 v14 c0 6 32 6 32 0 v-14 l-16 8 z" fill="#1E3A8A" />
-        <path d="M58 14 v18" stroke="#F59E0B" strokeWidth="3" /><circle cx="58" cy="34" r="4" fill="#F59E0B" />
+    <svg className="hero-student" viewBox="0 0 520 560" role="img" aria-label="Illustration: a smiling student holding books">
+      <defs>
+        <linearGradient id="hs-blob" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8B2BE2" /><stop offset=".55" stopColor="#A855F7" /><stop offset="1" stopColor="#D946EF" /></linearGradient>
+        <radialGradient id="hs-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#A855F7" stopOpacity=".55" /><stop offset="1" stopColor="#A855F7" stopOpacity="0" /></radialGradient>
+        <linearGradient id="hs-hoodie" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2A2236" /><stop offset="1" stopColor="#141019" /></linearGradient>
+        <linearGradient id="hs-book" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#E7C9A9" /><stop offset="1" stopColor="#B98B63" /></linearGradient>
+        <linearGradient id="hs-skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#E8B48E" /><stop offset="1" stopColor="#D49A73" /></linearGradient>
+      </defs>
+      <circle cx="270" cy="290" r="250" fill="url(#hs-glow)" />
+      <path className="hs-blob" d="M120 300 C 90 170, 210 80, 330 110 C 450 140, 500 260, 460 380 C 425 480, 300 520, 210 480 C 140 450, 140 390, 120 300 Z" fill="url(#hs-blob)" opacity=".9" />
+      <circle cx="270" cy="300" r="190" fill="none" stroke="#D946EF" strokeOpacity=".35" strokeWidth="2" strokeDasharray="4 10" />
+      {/* paper plane on a dashed path */}
+      <path d="M360 120 C 400 90, 430 70, 470 40" fill="none" stroke="#C4B5FD" strokeOpacity=".7" strokeWidth="2.5" strokeDasharray="6 8" strokeLinecap="round" />
+      <g className="hs-plane" transform="translate(468 22) rotate(-18)">
+        <path d="M0 18 L44 0 L30 40 L20 26 Z" fill="none" stroke="#E9D5FF" strokeWidth="3" strokeLinejoin="round" />
+        <path d="M20 26 L44 0" stroke="#E9D5FF" strokeWidth="3" />
       </g>
-      {/* main card: match */}
-      <g filter="url(#hero-shadow)">
-        <rect x="70" y="70" width="250" height="160" rx="22" fill="url(#hero-glass)" />
+      {/* hair (back) */}
+      <path d="M200 232 C 192 166, 232 140, 278 140 C 326 140, 360 172, 354 236 C 350 284, 364 322, 346 356 C 320 368, 230 368, 206 356 C 188 322, 204 284, 200 232 Z" fill="#1B1210" />
+      {/* hoodie body */}
+      <path d="M150 560 C 150 430, 180 350, 275 335 C 370 350, 400 430, 400 560 Z" fill="url(#hs-hoodie)" />
+      <path d="M228 342 C 240 380, 310 380, 322 342" fill="none" stroke="#3A3046" strokeWidth="10" strokeLinecap="round" />
+      <path d="M262 372 v40 M290 372 v40" stroke="#C9B8DA" strokeWidth="3" strokeLinecap="round" />
+      {/* neck + face */}
+      <path d="M252 300 h46 v40 c0 14 -46 14 -46 0 z" fill="#D49A73" />
+      <ellipse cx="275" cy="235" rx="64" ry="78" fill="url(#hs-skin)" />
+      {/* hair (front) */}
+      <path d="M210 230 C 205 160, 250 140, 290 150 C 330 160, 345 190, 342 228 C 330 190, 300 175, 268 176 C 240 178, 220 196, 210 230 Z" fill="#241815" />
+      <path d="M210 228 C 196 270, 200 320, 188 350 C 206 330, 214 290, 216 250 Z" fill="#241815" />
+      {/* face details */}
+      <path d="M240 222 q 10 -7 20 0 M290 222 q 10 -7 20 0" stroke="#3B2418" strokeWidth="3.2" fill="none" strokeLinecap="round" />
+      <ellipse cx="250" cy="238" rx="4.5" ry="5.5" fill="#2A1A12" /><ellipse cx="300" cy="238" rx="4.5" ry="5.5" fill="#2A1A12" />
+      <path d="M273 246 q -5 16 4 18" stroke="#B9805B" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+      <path d="M252 276 q 23 18 46 0" stroke="#8E3B3B" strokeWidth="4" fill="#FFF5F0" strokeLinecap="round" />
+      <circle cx="236" cy="262" r="9" fill="#F0857A" opacity=".25" /><circle cx="314" cy="262" r="9" fill="#F0857A" opacity=".25" />
+      {/* books held against the chest */}
+      <g transform="rotate(-8 300 440)">
+        <rect x="250" y="388" width="130" height="150" rx="8" fill="url(#hs-book)" />
+        <rect x="258" y="396" width="114" height="134" rx="5" fill="none" stroke="#FFF7EE" strokeOpacity=".35" strokeWidth="2" />
+        <rect x="372" y="392" width="10" height="144" rx="3" fill="#8C6239" />
+        <rect x="244" y="532" width="142" height="14" rx="4" fill="#5B21B6" />
       </g>
-      <rect x="92" y="94" width="44" height="44" rx="12" fill="url(#hero-brand)" />
-      <path d="M104 116 h20 M114 106 v20" stroke="#fff" strokeWidth="4" strokeLinecap="round" />
-      <rect x="148" y="98" width="120" height="12" rx="6" fill="#0F1E3D" opacity=".85" />
-      <rect x="148" y="118" width="80" height="10" rx="5" fill="#7C3AED" opacity=".5" />
-      {[0, 1, 2].map((i) => (
-        <g key={i}>
-          <rect x="92" y={160 + i * 20} width="200" height="8" rx="4" fill="#E0E7FF" />
-          <rect x="92" y={160 + i * 20} width={[170, 140, 120][i]} height="8" rx="4" fill={['url(#hero-brand)', 'url(#hero-teal)', 'url(#hero-warm)'][i]} />
-        </g>
-      ))}
-      {/* university card */}
-      <g filter="url(#hero-shadow)"><rect x="330" y="250" width="200" height="120" rx="20" fill="#fff" /></g>
-      <path d="M352 292 l26 -14 l26 14 z" fill="#2453D6" />
-      <rect x="356" y="294" width="44" height="22" fill="#DBEAFE" />
-      {[360, 372, 384].map((x) => <rect key={x} x={x} y="296" width="6" height="18" fill="#2453D6" opacity=".7" />)}
-      <rect x="418" y="280" width="90" height="10" rx="5" fill="#0F1E3D" opacity=".8" />
-      <rect x="418" y="298" width="60" height="8" rx="4" fill="#94A3B8" />
-      <rect x="352" y="334" width="72" height="20" rx="10" fill="#DCFCE7" /><text x="388" y="348" textAnchor="middle" fontSize="11" fontWeight="700" fill="#15803D" fontFamily="inherit">Eligible</text>
-      {/* ring card */}
-      <g filter="url(#hero-shadow)"><rect x="40" y="270" width="150" height="110" rx="20" fill="#fff" /></g>
-      <circle cx="90" cy="325" r="28" fill="none" stroke="#E0E7FF" strokeWidth="9" />
-      <circle cx="90" cy="325" r="28" fill="none" stroke="url(#hero-teal)" strokeWidth="9" strokeLinecap="round" strokeDasharray="176" strokeDashoffset="40" transform="rotate(-90 90 325)" />
-      <text x="90" y="330" textAnchor="middle" fontSize="15" fontWeight="800" fill="#0F1E3D" fontFamily="inherit">78%</text>
-      <rect x="130" y="312" width="44" height="8" rx="4" fill="#0F1E3D" opacity=".75" />
-      <rect x="130" y="328" width="32" height="7" rx="3.5" fill="#94A3B8" />
-      {/* sparkles */}
-      {[[480, 220, 1], [330, 60, .7], [500, 410, .8]].map(([x, y, s]) => (
-        <path key={x} transform={`translate(${x} ${y}) scale(${s})`} d="M0 -12 L3 -3 L12 0 L3 3 L0 12 L-3 3 L-12 0 L-3 -3 Z" fill="#F59E0B" />
-      ))}
+      {/* arms around the books */}
+      <path d="M190 430 C 200 480, 250 500, 300 480" stroke="url(#hs-hoodie)" strokeWidth="38" fill="none" strokeLinecap="round" />
+      <ellipse cx="306" cy="478" rx="20" ry="15" fill="#D49A73" />
+      <path d="M392 440 C 396 470, 380 486, 360 490" stroke="#1E1828" strokeWidth="34" fill="none" strokeLinecap="round" />
+      <ellipse cx="352" cy="490" rx="17" ry="13" fill="#D49A73" />
+    </svg>
+  );
+}
+
+/** Stack of books with a graduation cap and a rolled certificate (How it works section). */
+export function StudyStack() {
+  return (
+    <svg className="study-stack" viewBox="0 0 300 240" aria-hidden="true">
+      <defs>
+        <linearGradient id="ss-p" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#5B21B6" /><stop offset="1" stopColor="#8B2BE2" /></linearGradient>
+        <linearGradient id="ss-b" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#6B3B23" /><stop offset="1" stopColor="#9A5B37" /></linearGradient>
+        <radialGradient id="ss-g" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#8B2BE2" stopOpacity=".35" /><stop offset="1" stopColor="#8B2BE2" stopOpacity="0" /></radialGradient>
+      </defs>
+      <ellipse cx="150" cy="200" rx="150" ry="40" fill="url(#ss-g)" />
+      <rect x="40" y="168" width="190" height="30" rx="6" fill="url(#ss-b)" /><rect x="44" y="172" width="182" height="6" rx="3" fill="#F3E8D8" opacity=".8" />
+      <rect x="54" y="140" width="176" height="30" rx="6" fill="url(#ss-p)" /><rect x="58" y="144" width="168" height="6" rx="3" fill="#F3E8D8" opacity=".75" />
+      <rect x="46" y="114" width="170" height="28" rx="6" fill="url(#ss-b)" /><rect x="50" y="118" width="162" height="5" rx="2.5" fill="#F3E8D8" opacity=".8" />
+      {/* cap */}
+      <path d="M130 56 L206 84 L130 112 L54 84 Z" fill="#1A1622" stroke="#2E2740" strokeWidth="2" />
+      <path d="M92 98 v18 c0 14 76 14 76 0 v-18 l-38 14 z" fill="#120F18" />
+      <path d="M206 84 v34" stroke="#F5B942" strokeWidth="3" /><path d="M200 118 h12 l-2 22 h-8 z" fill="#F5B942" />
+      {/* certificate */}
+      <g transform="translate(206 172) rotate(-10)">
+        <rect x="0" y="0" width="86" height="26" rx="13" fill="#F3E8D8" /><ellipse cx="86" cy="13" rx="8" ry="13" fill="#E2D3BE" />
+        <path d="M34 0 v26 M42 0 v26" stroke="#A855F7" strokeWidth="5" />
+        <path d="M38 26 l-8 18 M38 26 l8 18" stroke="#A855F7" strokeWidth="4" strokeLinecap="round" />
+      </g>
     </svg>
   );
 }
@@ -129,16 +147,16 @@ export function WelcomeArt() {
   return (
     <svg className="welcome-art" viewBox="0 0 220 160" aria-hidden="true">
       <defs>
-        <linearGradient id="wa-a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#5EEAD4" /><stop offset="1" stopColor="#818CF8" /></linearGradient>
+        <linearGradient id="wa-a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#D946EF" /><stop offset="1" stopColor="#A855F7" /></linearGradient>
       </defs>
-      <rect x="20" y="104" width="96" height="14" rx="4" fill="#fff" opacity=".9" />
-      <rect x="28" y="90" width="84" height="14" rx="4" fill="#A5B4FC" />
-      <rect x="22" y="76" width="90" height="14" rx="4" fill="#5EEAD4" />
+      <rect x="20" y="104" width="96" height="14" rx="4" fill="#F3E8FF" opacity=".9" />
+      <rect x="28" y="90" width="84" height="14" rx="4" fill="#C084FC" />
+      <rect x="22" y="76" width="90" height="14" rx="4" fill="#E879F9" />
       {[0, 1, 2, 3].map((i) => <rect key={i} x={134 + i * 18} y={110 - [20, 38, 30, 58][i]} width="12" height={[20, 38, 30, 58][i]} rx="4" fill="url(#wa-a)" opacity={0.55 + i * 0.15} />)}
       <path d="M130 86 L150 70 L168 78 L196 46" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" />
       <circle cx="196" cy="46" r="5" fill="#FBBF24" />
       <circle cx="58" cy="40" r="26" fill="none" stroke="#fff" strokeWidth="3" opacity=".9" />
-      <path d="M58 22 L64 40 L58 58 L52 40 Z" fill="#FBBF24" /><circle cx="58" cy="40" r="3" fill="#0F1E3D" />
+      <path d="M58 22 L64 40 L58 58 L52 40 Z" fill="#FBBF24" /><circle cx="58" cy="40" r="3" fill="#15131B" />
       <path d="M20 130 H200" stroke="#fff" strokeOpacity=".3" strokeWidth="2" />
     </svg>
   );
@@ -146,10 +164,10 @@ export function WelcomeArt() {
 
 // ---------------------------------------------------------------- career field covers
 export const FIELD_STYLE = {
-  tech: { from: '#2453D6', to: '#7C3AED', icon: 'layers', label: 'Technology' },
-  engineering: { from: '#0F766E', to: '#2563EB', icon: 'settings', label: 'Engineering' },
-  medical: { from: '#0E9F6E', to: '#14B8A6', icon: 'heart', label: 'Medical' },
-  business: { from: '#7C3AED', to: '#DB2777', icon: 'trending', label: 'Business' },
+  tech: { from: '#6D28D9', to: '#A855F7', icon: 'layers', label: 'Technology' },
+  engineering: { from: '#4C1D95', to: '#8B2BE2', icon: 'settings', label: 'Engineering' },
+  medical: { from: '#9D174D', to: '#EC4899', icon: 'heart', label: 'Medical' },
+  business: { from: '#A21CAF', to: '#F97316', icon: 'trending', label: 'Business' },
 };
 
 /** Cover art for a career card: field gradient, pattern and the field icon. */
@@ -171,7 +189,7 @@ export function FieldCover({ field, title, height = 96, children }) {
 }
 
 // ---------------------------------------------------------------- university monogram
-const UNI_TONES = [['#2453D6', '#7C3AED'], ['#0F766E', '#2563EB'], ['#7C3AED', '#DB2777'], ['#0E7490', '#14B8A6'], ['#1E3A8A', '#2453D6'], ['#B45309', '#EF6C4D']];
+const UNI_TONES = [['#6D28D9', '#A855F7'], ['#8B2BE2', '#D946EF'], ['#4C1D95', '#8B2BE2'], ['#A21CAF', '#E879F9'], ['#7E22CE', '#C084FC'], ['#9D174D', '#EC4899']];
 const hash = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 
 /** Initials badge used in place of a university logo (we do not ship logos we have not verified). */
