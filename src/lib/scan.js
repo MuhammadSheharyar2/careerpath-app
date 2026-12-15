@@ -5,6 +5,7 @@
 import { supabase, isNative } from './supabase';
 import { parseCvText, parseTestText } from './scanParse';
 import { parseDmcWords, resultScore, linesFromWords } from './dmcParse';
+import { detectKind, openPdf, canvasToBlob, readDocx, readDoc, rowsToWords, textToRows, kindLabel } from './docRead';
 import {
   toGray, photoStats, blurScore, stretch, sharpen, adaptiveThreshold, estimateSkew, looksSideways, findPaper, assessQuality,
 } from './imageProc';
@@ -255,15 +256,61 @@ function fromAI(r) {
   };
 }
 
-/** Reads a DMC: AI first (if switched on), otherwise on-device OCR. Never saves anything. */
-export async function readDmc(file, onProgress) {
-  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
-  if (isPdf) {
-    onProgress?.(20, 'Sending the PDF to the AI reader…');
+/** PDF DMC: the PDF's own text when it has it, otherwise each page as an image through OCR (first 4 pages). */
+async function readDmcPdf(file, onProgress) {
+  if (file.size <= MAX_PDF) {
+    onProgress?.(5, 'Checking for the AI reader…');
     const ai = await readWithAI('dmc', await readPdf(file));
-    if (!ai) throw new Error('PDFs can only be read by the AI reader, which is not switched on. Upload a photo or screenshot of the DMC instead, or enter the marks manually.');
-    return fromAI(ai);
+    if (ai) return fromAI(ai);
   }
+  const doc = await openPdf(file);
+  try {
+    const n = Math.min(doc.pages, 4);
+    let best = null;
+    for (let i = 1; i <= n; i += 1) {
+      const lo = Math.round(((i - 1) / n) * 95); const hi = Math.round((i / n) * 95);
+      onProgress?.(lo + 1, `Reading page ${i} of ${doc.pages}…`);
+      const pg = await doc.page(i);
+      let r;
+      if (pg.hasText) {
+        const parsed = parseDmcWords(pg.words);
+        r = { source: 'text', ...parsed, variant: 'Text inside the PDF', rawText: parsed.text.slice(0, 3000) };
+      } else {
+        const blob = await canvasToBlob(await doc.render(i));
+        r = await readDmcOnDevice(blob, (p, label) => onProgress?.(lo + Math.round((p / 100) * (hi - lo)), `Page ${i}: ${label || 'reading…'}`));
+      }
+      r.page = i; r.pageCount = doc.pages; r.score = resultScore(r);
+      if (!best || r.score > best.score) best = r;
+      if (strong(r)) break;
+    }
+    onProgress?.(100, 'Done');
+    if (!best || !best.subjects.length) throw new Error(`No marks table was found in the first ${n} page${n > 1 ? 's' : ''} of this PDF. Upload the page with the marks, or enter the marks manually.`);
+    return best;
+  } finally { doc.close(); }
+}
+
+/** Word DMC (.docx tables, or .doc text): rows keep each subject with its own marks. */
+async function readDmcWord(file, kind, onProgress) {
+  onProgress?.(20, `Opening the ${kindLabel(kind)}…`);
+  let rows;
+  if (kind === 'docx') {
+    const { blocks } = await readDocx(file);
+    rows = blocks.flatMap((b) => (b.type === 'table' ? b.rows : textToRows(b.text)));
+  } else rows = textToRows((await readDoc(file)).text);
+  onProgress?.(70, 'Reading the marks table…');
+  const parsed = parseDmcWords(rowsToWords(rows));
+  onProgress?.(100, 'Done');
+  if (!parsed.subjects.length) throw new Error('No marks table was found in this Word file. Check that it is a DMC, or enter the marks manually.');
+  // .doc text is recovered on a best-effort basis: every row must be checked
+  const subjects = kind === 'doc' ? parsed.subjects.map((x) => ({ ...x, needsCheck: true, note: x.note || 'Read from an old .doc file — check this row.' })) : parsed.subjects;
+  return { source: 'text', ...parsed, subjects, variant: `Text inside the ${kindLabel(kind)}`, rawText: parsed.text.slice(0, 3000) };
+}
+
+/** Reads a DMC (photo, PDF or Word). AI first (if switched on), otherwise on the device. Never saves anything. */
+export async function readDmc(file, onProgress) {
+  const kind = await detectKind(file);
+  if (kind === 'pdf') return readDmcPdf(file, onProgress);
+  if (kind === 'docx' || kind === 'doc') return readDmcWord(file, kind, onProgress);
   onProgress?.(2, 'Preparing the photo…');
   const ai = await readWithAI('dmc', await compressForUpload(file));
   if (ai) {
@@ -295,14 +342,45 @@ async function readTextOnDevice(kind, file, onProgress) {
   } finally { worker.terminate().catch(() => {}); }
 }
 
-/** kind: 'dmc' | 'cv' | 'test'. */
+/** All text of a PDF / Word file. PDF pages without a text layer go through OCR (first 5 pages). */
+async function documentText(kind, fileKind, file, onProgress) {
+  if (fileKind === 'docx') return { text: (await readDocx(file)).text, ocr: false };
+  if (fileKind === 'doc') return { text: (await readDoc(file)).text, ocr: false };
+  const doc = await openPdf(file);
+  try {
+    const n = Math.min(doc.pages, 5);
+    const parts = []; const layout = []; let ocr = false;
+    for (let i = 1; i <= n; i += 1) {
+      onProgress?.(Math.round(((i - 1) / n) * 95) + 2, `Reading page ${i} of ${doc.pages}…`);
+      const pg = await doc.page(i);
+      if (pg.hasText) { parts.push(pg.text); layout.push(pg.layoutText); }
+      else {
+        ocr = true;
+        const r = await readTextOnDevice(kind, await canvasToBlob(await doc.render(i)), null);
+        parts.push(r.rawText || ''); layout.push(r.rawText || '');
+      }
+    }
+    return { text: parts.join('\n'), layoutText: layout.join('\n'), ocr, pages: doc.pages };
+  } finally { doc.close(); }
+}
+
+/** kind: 'dmc' | 'cv' | 'test'. Accepts photos, PDF and Word files. */
 export async function scanDocument(kind, file, onProgress) {
   if (kind === 'dmc') return readDmc(file, onProgress);
-  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
-  const doc = isPdf ? await readPdf(file) : await compressForUpload(file);
-  const ai = await readWithAI(kind, doc);
+  const fileKind = await detectKind(file);
+  if (fileKind === 'pdf' && file.size <= MAX_PDF) {
+    const ai = await readWithAI(kind, await readPdf(file));
+    if (ai) return ai;
+  }
+  if (fileKind === 'pdf' || fileKind === 'docx' || fileKind === 'doc') {
+    const { text, layoutText, ocr } = await documentText(kind, fileKind, file, onProgress);
+    if (!text.trim()) throw new Error('No readable text was found in this file. Try a clearer copy, or type the details below.');
+    const parsed = kind === 'cv' ? parseCvText(text) : parseTestText(text);
+    onProgress?.(100, 'Done');
+    return { source: ocr ? 'ocr' : 'text', rawText: text.slice(0, 20000), rawLayout: layoutText ? layoutText.slice(0, 20000) : '', ...parsed, fileKind };
+  }
+  const ai = await readWithAI(kind, await compressForUpload(file));
   if (ai) return ai;
-  if (isPdf) throw new Error('PDF reading needs the AI scanner, which is not switched on yet. Upload a photo or screenshot instead, or type the details below.');
   try {
     return await readTextOnDevice(kind, file, onProgress);
   } catch (e) {

@@ -6,12 +6,13 @@ import { getCv, saveCv, getTests, addTests, deleteTest, getMockAttempts, saveMoc
 import { scanDocument } from '../lib/scan';
 import { FIELD_KEYWORDS } from '../lib/scanParse';
 import { parseCvDetails, educationText, tidy, CV_BLOCKS } from '../lib/cvParse';
+import { ACCEPT_DOCS } from '../lib/docRead';
 import { FIELDS, computeRecommendations, bestField } from '../lib/recommend';
 import { QUESTION_BANK, MOCK_INFO, MOCK_MINUTES, shuffled } from '../lib/mockTests';
 import { Screen, Button, Field, Chip, Icon, Badge, InfoBox, Progress, ErrorState, EmptyState, Skeleton, useUI } from '../components/ui';
 
 // ---------- shared: the "Scan with AI" card ----------
-function ScanCard({ title, text, button, accept = 'image/*,application/pdf', onFile, state }) {
+function ScanCard({ title, text, button, accept = ACCEPT_DOCS, onFile, state }) {
   return (
     <div className="card tint">
       <div className="row">
@@ -179,18 +180,21 @@ export function CvProfile() {
       let result = key && JSON.parse(sessionStorage.getItem(key) || 'null');
       if (!result) {
         const r = await scanDocument('cv', file, (p, label) => setScan({ busy: true, progress: p, text: label || `Reading… ${p}%` }));
-        const parsed = r.rawText ? parseCvDetails(r.rawText) : null;
+        // PDFs: read in stored order and in position order, keep whichever fills more blocks
+        const tries = [r.rawText, r.rawLayout].filter(Boolean).map((t) => parseCvDetails(t));
+        const parsed = tries.length ? tries.reduce((a, b) => (b.missing.length < a.missing.length ? b : a)) : null;
         result = {
           source: r.source, is_cv: r.is_cv, field_signals: r.field_signals || {},
           details: parsed?.details || {}, skills: parsed?.skills?.length ? parsed.skills : r.skills || [],
           interests: parsed?.interests?.length ? parsed.interests : r.interests || [],
           achievements: parsed?.achievements?.length ? parsed.achievements : r.achievements || [],
-          missing: parsed?.missing || [], uncertain: parsed?.uncertain || [],
+          missing: parsed?.missing || [], uncertain: parsed?.uncertain || [], template: Boolean(parsed?.template),
         };
         if (key) try { sessionStorage.setItem(key, JSON.stringify(result)); } catch { /* storage full: just don't cache */ }
       }
       const d = result.details;
       const read = fromRow({ details: d, skills: result.skills, interests: result.interests, achievements: result.achievements, field_signals: result.field_signals, source: result.source });
+      if (result.template) { setScan({ ok: false, text: 'This looks like an empty CV template (it still has "Replace with …" instructions). Nothing was filled in. Upload your own completed CV instead.' }); return; }
       if (!result.is_cv && !hasContent(read)) { setScan({ ok: false, text: "This doesn't look like a CV, or the photo is unclear. Try a clearer photo or type your details below." }); return; }
 
       let replace = true;
@@ -255,7 +259,7 @@ export function CvProfile() {
     <Screen title="CV & Skills">
       <p className="muted">Build your CV here. Scan an existing CV to fill the blocks, check them, then save, preview or download it as a PDF. Skills and achievements also add a little to your career match.</p>
       {!readOnly && (
-        <ScanCard title="Scan your CV" text="Upload a photo or screenshot of your CV. Each section is filled into the matching block below. Nothing is added that is not on your CV." button="Scan CV (photo)" onFile={onFile} state={scan} />
+        <ScanCard title="Scan your CV" text="Upload your CV as a PDF, Word file (.docx / .doc) or photo. Each section is filled into the matching block below. Nothing is added that is not on your CV." button="Upload CV (PDF, Word or photo)" onFile={onFile} state={scan} />
       )}
 
       <div className="card stack">

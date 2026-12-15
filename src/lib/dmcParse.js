@@ -236,6 +236,20 @@ export function readMarks(tokens, cols) {
 const firstMatch = (text, re) => { const m = text.match(re); return m ? (m[1] || m[0]).trim() : null; };
 function titleCase(s) { return s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()); }
 
+// Examination boards of Pakistan, recognised from the board line of a DMC
+const BOARD_CITIES = ['Peshawar', 'Mardan', 'Abbottabad', 'Swat', 'Malakand', 'Kohat', 'Bannu', 'Dera Ismail Khan', 'D.I. Khan', 'Lahore', 'Rawalpindi', 'Faisalabad', 'Multan', 'Gujranwala', 'Sargodha', 'Bahawalpur', 'Sahiwal', 'Dera Ghazi Khan', 'D.G. Khan', 'Hyderabad', 'Sukkur', 'Larkana', 'Mirpurkhas', 'Shaheed Benazirabad', 'Quetta', 'Turbat', 'Zhob', 'Mirpur', 'Gilgit'];
+export function readBoard(text) {
+  const flat = text.replace(/[ \t]+/g, ' ');
+  if (/federal\s+board|\bf\.?\s?b\.?\s?i\.?\s?s\.?\s?e\b/i.test(flat)) return 'Federal Board (FBISE), Islamabad';
+  if (/aga\s+khan\s+university\s+examination/i.test(flat)) return 'Aga Khan University Examination Board';
+  if (/board\s+of\s+secondary\s+education[, ]+karachi/i.test(flat)) return 'Board of Secondary Education Karachi';
+  if (/board\s+of\s+intermediate\s+education[, ]+karachi/i.test(flat)) return 'Board of Intermediate Education Karachi';
+  // only look at lines that name a board, so a student's address or college city is not taken as the board
+  const boardLines = flat.split('\n').filter((l) => /board|b\.?i\.?s\.?e/i.test(l)).join(' ');
+  const city = BOARD_CITIES.find((c) => new RegExp(`\\b${c.replace(/\./g, '\\.?').replace(/ /g, '\\s*')}\\b`, 'i').test(boardLines));
+  return city ? `BISE ${city.replace('D.I. Khan', 'Dera Ismail Khan').replace('D.G. Khan', 'Dera Ghazi Khan')}` : null;
+}
+
 /** Student and exam details. Everything is "as read" and shown for checking. */
 export function readDetails(text) {
   const flat = text.replace(/[ \t]+/g, ' ');
@@ -251,7 +265,8 @@ export function readDetails(text) {
   const secondary = /secondary\s+school\s+certificate|\bs\.?s\.?c\b|matric/i.test(exam);
   // Part-I / Part-II: read it from the examination title line, not from the table headers
   const titleLine = flat.split('\n').find((l) => /(examination|certificate)/i.test(l) && /part/i.test(l)) || '';
-  const part = firstMatch(titleLine, /\b(part[-\s]?(?:ii|i|1|2))\b/i);
+  // "Part I & II" / "Part I and II" is the full certificate, not one part
+  const part = /part[-\s]?(?:i|1|l)\s*(?:&|and|\+|,)\s*(?:part[-\s]?)?(?:ii|il|li|ll|11|2)\b/i.test(titleLine) ? null : firstMatch(titleLine, /\b(part[-\s]?(?:ii|i|1|2))\b/i);
   const session = firstMatch(flat, /\b(annual|supplementary)\b/i);
   const examType = higher ? `HSSC (Intermediate)${part ? ` ${part.toUpperCase().replace(/\s/, '-')}` : ''}`
     : secondary ? 'SSC (Matric)' : null;
@@ -262,7 +277,18 @@ export function readDetails(text) {
     student_name: name || null,
     roll_number: firstMatch(flat, /roll\s*(?:no|number|#)\.?\s*[:.\-]?\s*([A-Z0-9-]{3,12})/i),
     registration_number: firstMatch(flat, /(?:reg(?:istration|d)?|enrol?l?ment)\.?\s*(?:no|number|#)\.?\s*[:.\-]?\s*([A-Z0-9/-]{3,24})/i),
-    board: board ? board.replace(/\s+/g, ' ').trim() : null,
+    board: readBoard(text) || (board ? board.replace(/\s+/g, ' ').trim() : null),
+    father_name: (() => {
+      const f = firstMatch(flat, /father'?s?\s*name\s*[:.\-]?\s*(?:mr\.?\s*)?([A-Za-z][A-Za-z .]{2,50}?)\s*(?:\n|$|roll|reg|date|d\.?o\.?b|institution|\s{2})/i)
+        || firstMatch(flat, /\b(?:s\/o|d\/o|son\s+of|daughter\s+of)\s+(?:mr\.?\s*)?([A-Za-z][A-Za-z .]{2,50}?)\s*(?:\n|$|,|roll|reg|has|\s{2})/i);
+      return f ? titleCase(f.replace(/\s+/g, ' ').trim()) : null;
+    })(),
+    group: (() => {
+      const g = firstMatch(flat, /\b(pre[-\s]?medical|pre[-\s]?engineering|humanities|general\s+science|computer\s+science\s+group|i\.?\s?com|commerce|i\.?c\.?s|arts|science)\s+group\b/i)
+        || firstMatch(flat, /\bgroup\s*[:.\-]\s*([A-Za-z .-]{3,25}?)(?:\n|$|\s{2}|roll|reg)/i)
+        || firstMatch(flat, /\((pre[-\s]?medical|pre[-\s]?engineering|humanities|general\s+science)\)/i);
+      return g ? titleCase(g.trim()) : null;
+    })(),
     exam_type: examType ? `${examType}${session ? ` · ${titleCase(session)}` : ''}` : null,
     year: yearM ? yearM[1] : null,
     grade: firstMatch(flat, /\bgrade\s*[:.\-]?\s*(A-?1|A\+|A|B|C|D|E|F)(?![a-z])/i),

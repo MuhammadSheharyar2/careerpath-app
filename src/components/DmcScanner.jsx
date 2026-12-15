@@ -6,13 +6,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, Button, InfoBox, Progress } from './ui';
 import { checkRow, summarize, documentMismatch, normName } from '../lib/marks';
 import { SUBJECT_ALIASES } from '../lib/recommend';
+import { detectKind, isImageKind, ACCEPT_DOCS } from '../lib/docRead';
 
 const KNOWN_SUBJECTS = Object.keys(SUBJECT_ALIASES).sort();
 
 const LEVELS = { matric: 'Matric (SSC)', inter: 'Intermediate (HSSC)' };
 const DETAIL_FIELDS = [
-  ['student_name', 'Student name'], ['roll_number', 'Roll number'], ['registration_number', 'Registration number'],
-  ['board', 'Board / institution'], ['exam_type', 'Examination'], ['year', 'Year'], ['grade', 'Grade'], ['result', 'Result'],
+  ['student_name', 'Student name'], ['father_name', "Father's name"], ['roll_number', 'Roll number'], ['registration_number', 'Registration number'],
+  ['board', 'Board'], ['exam_type', 'Examination'], ['group', 'Group'], ['year', 'Year'], ['grade', 'Grade'], ['result', 'Result'],
 ];
 const STEPS = ['Checking photo quality', 'Straightening the page', 'Reading the marks table', 'Checking the numbers'];
 const CONF_LABEL = { high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence', unknown: 'Not scored' };
@@ -46,14 +47,13 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
 
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
 
-  const choose = (f) => {
+  const choose = async (f) => {
     if (!f) return;
-    if (!/^image\//.test(f.type) && f.type !== 'application/pdf' && !/\.(jpe?g|png|webp|pdf)$/i.test(f.name)) {
-      setError('Please choose a photo (JPG, PNG or WebP) or a PDF of your DMC.'); setPhase('error'); return;
-    }
-    if (f.size > 15e6) { setError('This file is larger than 15 MB. Please choose a smaller photo.'); setPhase('error'); return; }
+    // the real file type is read from the file's bytes, not its name
+    let kind;
+    try { kind = await detectKind(f); } catch (e) { setError(e.message); setPhase('error'); return; }
     if (url) URL.revokeObjectURL(url);
-    setFile(f); setUrl(f.type === 'application/pdf' ? '' : URL.createObjectURL(f));
+    setFile(f); setUrl(isImageKind(kind) ? URL.createObjectURL(f) : '');
     setPhase('preview'); setError(''); setResult(null);
   };
   const remove = () => { if (url) URL.revokeObjectURL(url); setFile(null); setUrl(''); setPhase('idle'); setResult(null); setError(''); };
@@ -163,7 +163,7 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
           >
             <span className="dz-ico"><Icon name="upload" size={26} /></span>
             <b>Drag & drop your DMC here</b>
-            <span className="muted small">or click to choose a file · JPG, PNG, WebP{' '}· PDF needs the AI reader</span>
+            <span className="muted small">or click to choose a file · photo (JPG, PNG, WebP), PDF or Word (.docx / .doc)</span>
           </div>
           <div className="row-wrap scanner-actions">
             <Button variant="primary" onClick={() => camRef.current?.click()}><Icon name="camera" size={18} />Take a photo</Button>
@@ -343,7 +343,7 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
         </div>
       )}
 
-      <input ref={pickRef} type="file" accept="image/*,application/pdf" hidden onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ''; }} />
+      <input ref={pickRef} type="file" accept={ACCEPT_DOCS} hidden onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ''; }} />
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ''; }} />
 
       {zoom && url && (
