@@ -210,7 +210,26 @@ export function UniMonogram({ name, short, size = 48 }) {
  * Campus photo for a university card. Only a photo stored for that exact university (image_url) is shown;
  * if there is none or it fails to load, a clean monogram placeholder is shown instead — never another university's photo.
  */
+const isLogo = (url) => /-logo\.(png|jpe?g|webp|svg)$/i.test(url || '');
+
 export function CampusPhoto({ u, height = 150, credit = true, className = '' }) {
+  // a university logo (file named *-logo.*) is shown small inside the placeholder, never stretched as a photo
+  const [logoOk, setLogoOk] = useState(true);
+  if (isLogo(u?.image_url)) {
+    return (
+      <div className={`campus ${className}`} style={{ height }}>
+        <div className="campus-ph">
+          {logoOk ? <img className="campus-logo" src={u.image_url} alt={`${u.name} logo`} loading="lazy" decoding="async" onError={() => setLogoOk(false)} />
+            : <span className="campus-ph-icon"><Icon name="account_balance" size={30} /></span>}
+          <span>Campus photo not available</span>
+        </div>
+      </div>
+    );
+  }
+  return <CampusImage u={u} height={height} credit={credit} className={className} />;
+}
+
+function CampusImage({ u, height, credit, className }) {
   const [ok, setOk] = useState(Boolean(u?.image_url));
   const [loaded, setLoaded] = useState(false);
   useEffect(() => { setOk(Boolean(u?.image_url)); setLoaded(false); }, [u?.image_url]);
@@ -242,6 +261,7 @@ export function UniThumb({ u, size = 44 }) {
   const [ok, setOk] = useState(Boolean(u?.image_url));
   useEffect(() => { setOk(Boolean(u?.image_url)); }, [u?.image_url]);
   if (!ok) return <UniMonogram name={u?.name} short={u?.short_name} size={size} />;
+  if (isLogo(u.image_url)) return <img className="uni-thumb is-logo" src={u.image_url} alt={`${u.name} logo`} width={size} height={size} loading="lazy" decoding="async" onError={() => setOk(false)} />;
   const small = u.image_url.includes('/960px-') ? u.image_url.replace('/960px-', '/330px-') : u.image_url;
   return <img className="uni-thumb" src={small} alt={`${u.name} campus`} width={size} height={size} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setOk(false)} />;
 }

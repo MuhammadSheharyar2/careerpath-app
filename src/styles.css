@@ -1097,3 +1097,7 @@ a { color: var(--violet-a); }
 .campus img { opacity: 0; } .campus img.is-loaded { opacity: 1; transition: opacity .35s ease, transform .5s ease; }
 .uni-thumb { width: 44px; height: 44px; border-radius: 12px; object-fit: cover; flex: none; background: #1D1A26; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
 @media (prefers-reduced-motion: reduce) { .campus.is-loading::after { animation: none; } .campus img.is-loaded { transition: none; } }
+.campus-logo { width: 72px; height: 72px; object-fit: contain; border-radius: 16px; background: #fff; padding: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
+.uni-thumb.is-logo { object-fit: contain; background: #fff; padding: 3px; }
+.campus img.campus-logo { opacity: 1; }
+.campus img.campus-logo { width: 72px; height: 72px; object-fit: contain; transform: none !important; }

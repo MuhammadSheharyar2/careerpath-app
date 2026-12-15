@@ -18,7 +18,6 @@ for each university are also stored in the database (`universities.image_credit`
 | fast-islamabad.jpg | Pakieditor | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:FAST_Islamabad.jpg |
 | habib.jpg | Samarhashmi | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Habib_University_3.jpg |
 | abasyn.jpg | Awaislord | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Abasynuni.jpg |
-| qau.jpg | Izharkasi | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:C.L_Quaid-e-Azam_University_Islamabad.jpg |
 | ucp.jpg | QSehar | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Ucplhr.jpg |
 | pu.jpg | Muhammad Dawood Jawad | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Punjab_University.jpg |
 | lums.jpg | Osman198 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Gad_%26_Birgit_Rausing_Library,_LUMS.jpg |
@@ -34,3 +33,7 @@ for each university are also stored in the database (`universities.image_credit`
 | aku.jpg | Kashif Mardani | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Aga_Khan_University_.jpg |
 | nust.jpg | Knowfahad | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:NUST_MainOffice.png |
 | itu.jpg | Toafzaal | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Arfa_Software_Technology_Park,_Lahore.jpg |
+
+## Provided by the CareerPath admin (owner)
+
+qau.jpg, imsciences.jpg, comsats.jpg (photographer watermark: Asad Pervaiz), riphah.jpg, cecos.jpg, iobm.jpg, iba.jpg, shifa.jpg, pucit-logo.png (college logo).
