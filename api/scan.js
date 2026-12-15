@@ -5,8 +5,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'https://leesomgbzsvppkgqwvfo.supabase.co';
-const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_m5JKj2mgVwrXPXLD0AWQgA_8k5Yl71I';
+const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
+const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY;
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const SUBJECT_NAMES = 'English, Urdu, Islamiyat, Pakistan Studies, Mathematics, Physics, Chemistry, Biology, Computer Science';
 

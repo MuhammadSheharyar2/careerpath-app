@@ -1,7 +1,7 @@
 name: Build Android APK
 
-# Runs when you click "Run workflow" in the Actions tab, on every push to main,
-# and when you push a version tag like v1.0 (that also creates a GitHub Release).
+# Runs on "Run workflow" (Actions tab), on every push to main, and on version tags
+# like v3.0 (tags also publish the APK as a GitHub Release).
 on:
   workflow_dispatch:
   push:
@@ -15,54 +15,64 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Get the code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install packages
         run: npm ci
+
+      - name: Unit tests
+        run: npm test
 
       - name: Build the web app
         run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-          VITE_SITE_URL: ${{ secrets.VITE_SITE_URL }}
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
-      - name: Create the Android project
-        run: |
-          npx cap add android
-          node scripts/patch-android.mjs
-          npx cap sync android
+      - name: Copy the web app into the Android project
+        run: npx cap sync android
 
-      - name: Build the APK
+      - name: Build debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk CareerPath.apk
+      # Optional signed release APK: add the secrets ANDROID_KEYSTORE_BASE64,
+      # ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD.
+      - name: Build signed release APK
+        if: ${{ env.KEYSTORE != '' }}
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        working-directory: android
+        run: |
+          echo "$KEYSTORE" | base64 -d > app/release.jks
+          printf "storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" \
+            "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" "${{ secrets.ANDROID_KEY_ALIAS }}" "${{ secrets.ANDROID_KEY_PASSWORD }}" > keystore.properties
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../CareerPath-release.apk
+          rm -f app/release.jks keystore.properties
 
-      - name: Upload APK (download it from the run page → Artifacts)
-        uses: actions/upload-artifact@v4
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk CareerPath-debug.apk
+
+      - uses: actions/upload-artifact@v4
         with:
           name: CareerPath-apk
-          path: CareerPath.apk
+          path: CareerPath-*.apk
 
-      - name: Publish to GitHub Releases (only for v* tags)
+      - name: Publish to GitHub Releases (v* tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: CareerPath.apk
+          files: CareerPath-*.apk
