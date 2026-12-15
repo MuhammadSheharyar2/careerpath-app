@@ -32,3 +32,5 @@ for each university are also stored in the database (`universities.image_credit`
 | aimc.jpg | Dr.faizanali | CC0 | https://commons.wikimedia.org/wiki/File:Auditorium_AIMC_by_Faizan.jpg |
 | uop.jpg | Askhokhar66 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:University_of_Peshawar.jpg |
 | aku.jpg | Kashif Mardani | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Aga_Khan_University_.jpg |
+| nust.jpg | Knowfahad | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:NUST_MainOffice.png |
+| itu.jpg | Toafzaal | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Arfa_Software_Technology_Park,_Lahore.jpg |
