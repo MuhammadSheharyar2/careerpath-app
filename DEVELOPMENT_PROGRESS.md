@@ -17,7 +17,8 @@ Design system + responsive shell · landing · auth (confirm pw, reset flow) · 
 `src/components/ui.jsx`, `src/styles.css`, `src/App.jsx`, `src/main.jsx`, `src/lib/{auth,data,recommend,search}.js*`, all `src/pages/*`, `supabase/migration-004-v3.sql`, `tests/*`, `android/`, `assets/`, `.github/workflows/android-apk.yml`, `vercel.json`, `README.md`.
 
 ## Pending / needs the owner
-- Run `supabase/migration-004-v3.sql` in the Supabase SQL editor (app works without it, but skill progress, question editing, profile details, aliases and link-code regeneration need it).
+- ~~Run migration-004~~ — applied 2026-12-15 via SQL editor; verified 13 questions, 44 universities with aliases, 9 roadmaps, existing 21 profiles untouched. Auth redirect URLs already include the Vercel, localhost and app deep-link URLs.
+- Signed-in end-to-end test with test student and parent accounts (owner creates them; passwords kept outside the repo).
 - Supabase Auth redirect URLs must include `https://careerpath-app-six.vercel.app/**` (for /reset-password).
 - Release keystore + GitHub secrets for a signed release APK.
 
