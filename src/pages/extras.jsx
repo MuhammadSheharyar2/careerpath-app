@@ -4,8 +4,10 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { getCv, saveCv, getTests, addTests, deleteTest, getMockAttempts, saveMockAttempt, getStudentBundle, useLoad } from '../lib/data';
 import { scanDocument } from '../lib/scan';
-import { FIELD_KEYWORDS } from '../lib/scanParse';
-import { parseCvDetails, educationText, tidy, CV_BLOCKS } from '../lib/cvParse';
+import { FIELD_KEYWORDS, hasKeyword } from '../lib/scanParse';
+import { parseCvDetails, educationText, tidy, CV_BLOCKS, isSoftSkill } from '../lib/cvParse';
+
+const uniqCi = (arr) => arr.map((x) => x.trim()).filter((x, i, a) => x && a.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i);
 import { ACCEPT_DOCS } from '../lib/docRead';
 import { FIELDS, computeRecommendations, bestField } from '../lib/recommend';
 import { QUESTION_BANK, MOCK_INFO, MOCK_MINUTES, shuffled } from '../lib/mockTests';
@@ -36,7 +38,7 @@ function TagInput({ label, values, onChange, placeholder, readOnly }) {
     const parts = text.split(',').map((s) => s.trim()).filter(Boolean);
     const next = [...values];
     for (const p of parts) if (!next.some((v) => v.toLowerCase() === p.toLowerCase())) next.push(p);
-    onChange(next.slice(0, 20));
+    onChange(next.slice(0, 40));
     setText('');
   };
   return (
@@ -59,8 +61,8 @@ function TagInput({ label, values, onChange, placeholder, readOnly }) {
 }
 
 const signalsFromText = (cv) => {
-  const text = [cv.education, ...cv.skills, ...cv.interests, ...cv.achievements].join(' ').toLowerCase();
-  return Object.fromEntries(Object.entries(FIELD_KEYWORDS).map(([f, words]) => [f, Math.min(10, words.filter((w) => text.includes(w)).length * 2)]));
+  const text = [cv.education, ...cv.skills, ...(cv.softSkills || []), ...cv.interests, ...cv.achievements].join(' ').toLowerCase();
+  return Object.fromEntries(Object.entries(FIELD_KEYWORDS).map(([f, words]) => [f, Math.min(10, words.filter((w) => hasKeyword(text, w)).length * 2)]));
 };
 
 // ---------- CV & Skills (CV builder) ----------
@@ -103,17 +105,24 @@ const fromRow = (r) => {
     personal: { name: '', title: '', email: '', phone: '', location: '', linkedin: '', ...(d.personal || {}) },
     summary: d.summary || '', education, experience: d.experience || [], projects: d.projects || [],
     languages: d.languages || [], certifications: d.certifications || [],
-    skills: r?.skills || [], interests: r?.interests || [], achievements: r?.achievements || [],
+    // technical and soft skills are kept apart; older saved CVs (one list) are split by type
+    ...(() => {
+      const all = r?.skills || [];
+      const soft = Array.isArray(d.soft_skills) ? d.soft_skills : all.filter(isSoftSkill);
+      const lower = soft.map((x) => x.toLowerCase());
+      return { skills: all.filter((x) => !lower.includes(x.toLowerCase())), softSkills: soft };
+    })(),
+    interests: r?.interests || [], achievements: r?.achievements || [],
     field_signals: r?.field_signals || {}, source: r?.source || 'manual',
   };
 };
 const hasContent = (c) => Boolean(Object.values(c.personal).some(Boolean) || c.summary || c.education.length || c.experience.length || c.projects.length
-  || c.languages.length || c.certifications.length || c.skills.length || c.interests.length || c.achievements.length);
+  || c.languages.length || c.certifications.length || c.skills.length || c.softSkills.length || c.interests.length || c.achievements.length);
 
 async function fileKey(file) {
   try {
     const buf = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-    return `cv-scan:${[...new Uint8Array(buf)].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+    return `cv-scan2:${[...new Uint8Array(buf)].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('')}`;
   } catch { return null; }
 }
 
@@ -140,7 +149,8 @@ function CvPreview({ cv }) {
       <Section title="Education" show={cv.education.length}><Entries list={cv.education} /></Section>
       <Section title="Experience" show={cv.experience.length}><Entries list={cv.experience} /></Section>
       <Section title="Projects" show={cv.projects.length}>{cv.projects.filter((x) => x.title).map((x, i) => <div className="cvp-entry" key={i}><b>{x.title}</b>{x.detail && <span className="cvp-sub"> {x.detail}</span>}</div>)}</Section>
-      <Section title="Skills" show={cv.skills.length}><p>{cv.skills.join(' · ')}</p></Section>
+      <Section title="Technical Skills" show={cv.skills.length}><p>{cv.skills.join(' · ')}</p></Section>
+      <Section title="Soft Skills" show={cv.softSkills.length}><p>{cv.softSkills.join(' · ')}</p></Section>
       <Section title="Certifications & Courses" show={cv.certifications.length}><ul>{cv.certifications.map((x) => <li key={x}>{x}</li>)}</ul></Section>
       <Section title="Achievements" show={cv.achievements.length}><ul>{cv.achievements.map((x) => <li key={x}>{x}</li>)}</ul></Section>
       <Section title="Languages" show={cv.languages.length}><p>{cv.languages.join(' · ')}</p></Section>
@@ -185,7 +195,9 @@ export function CvProfile() {
         const parsed = tries.length ? tries.reduce((a, b) => (b.missing.length < a.missing.length ? b : a)) : null;
         result = {
           source: r.source, is_cv: r.is_cv, field_signals: r.field_signals || {},
-          details: parsed?.details || {}, skills: parsed?.skills?.length ? parsed.skills : r.skills || [],
+          // skills come only from what the CV says (never from the old keyword list once the CV was parsed)
+          details: parsed?.details || {}, skills: parsed ? parsed.skills : r.skills || [],
+          soft_skills: parsed ? parsed.softSkills : (r.skills || []).filter(isSoftSkill),
           interests: parsed?.interests?.length ? parsed.interests : r.interests || [],
           achievements: parsed?.achievements?.length ? parsed.achievements : r.achievements || [],
           missing: parsed?.missing || [], uncertain: parsed?.uncertain || [], template: Boolean(parsed?.template),
@@ -193,7 +205,7 @@ export function CvProfile() {
         if (key) try { sessionStorage.setItem(key, JSON.stringify(result)); } catch { /* storage full: just don't cache */ }
       }
       const d = result.details;
-      const read = fromRow({ details: d, skills: result.skills, interests: result.interests, achievements: result.achievements, field_signals: result.field_signals, source: result.source });
+      const read = fromRow({ details: { ...d, soft_skills: result.soft_skills }, skills: result.skills, interests: result.interests, achievements: result.achievements, field_signals: result.field_signals, source: result.source });
       if (result.template) { setScan({ ok: false, text: 'This looks like an empty CV template (it still has "Replace with …" instructions). Nothing was filled in. Upload your own completed CV instead.' }); return; }
       if (!result.is_cv && !hasContent(read)) { setScan({ ok: false, text: "This doesn't look like a CV, or the photo is unclear. Try a clearer photo or type your details below." }); return; }
 
@@ -206,7 +218,7 @@ export function CvProfile() {
         personal: Object.fromEntries(Object.keys(c.personal).map((k) => [k, pick(c.personal[k], read.personal[k])])),
         summary: pick(c.summary, read.summary), education: pick(c.education, read.education), experience: pick(c.experience, read.experience),
         projects: pick(c.projects, read.projects), languages: pick(c.languages, read.languages), certifications: pick(c.certifications, read.certifications),
-        skills: pick(c.skills, read.skills), interests: pick(c.interests, read.interests), achievements: pick(c.achievements, read.achievements),
+        skills: pick(c.skills, read.skills), softSkills: pick(c.softSkills, read.softSkills), interests: pick(c.interests, read.interests), achievements: pick(c.achievements, read.achievements),
         field_signals: read.field_signals, source: result.source === 'ai' ? 'ai' : 'ocr',
       }));
       setScanInfo({ missing: result.missing, uncertain: result.uncertain }); setChecked(false);
@@ -228,11 +240,11 @@ export function CvProfile() {
       const achievements = cv.achievements.map((a) => a.trim()).filter(Boolean);
       const certifications = cv.certifications.map((a) => a.trim()).filter(Boolean);
       const next = { ...cv, education, experience, achievements, certifications, summary: tidy(cv.summary, { sentence: Boolean(cv.summary.trim()) }) };
-      const fromText = signalsFromText({ education: educationText(education), skills: next.skills, interests: next.interests, achievements: [...achievements, ...experience.map((e) => `${e.title} ${e.description}`)] });
+      const fromText = signalsFromText({ education: educationText(education), skills: next.skills, softSkills: next.softSkills, interests: next.interests, achievements: [...achievements, ...experience.map((e) => `${e.title} ${e.description}`)] });
       const field_signals = Object.fromEntries(Object.keys(FIELDS).map((f) => [f, Math.max(Number(cv.field_signals[f]) || 0, fromText[f])]));
       await saveCv(studentId, {
-        education: educationText(education) || null, skills: next.skills, interests: next.interests, achievements, field_signals, source: cv.source,
-        details: { personal: next.personal, summary: next.summary, education, experience, projects: next.projects.filter((x) => x.title), languages: next.languages, certifications },
+        education: educationText(education) || null, skills: uniqCi([...next.skills, ...next.softSkills]), interests: next.interests, achievements, field_signals, source: cv.source,
+        details: { soft_skills: uniqCi(next.softSkills), personal: next.personal, summary: next.summary, education, experience, projects: next.projects.filter((x) => x.title), languages: next.languages, certifications },
       });
       setCv({ ...next, field_signals }); setScanInfo(null); reload();
       setMsg({ ok: true, text: 'Saved. Your CV now counts towards your career recommendations.' });
@@ -283,7 +295,11 @@ export function CvProfile() {
         ))}
         {!readOnly && <div><Button type="button" variant="secondary" className="btn-small" onClick={() => set('projects', [...cv.projects, { title: '', detail: '' }])}><Icon name="add" size={16} />Add project</Button></div>}
       </div>
-      <div className="card stack">{head('skills')}<TagInput label="" values={cv.skills} onChange={(v) => set('skills', v)} placeholder="e.g. Python, Public speaking" readOnly={readOnly} /></div>
+      <div className="card stack">
+        {head('skills')}
+        <TagInput label="Technical skills" values={cv.skills} onChange={(v) => set('skills', v)} placeholder="e.g. Python, Excel, AutoCAD" readOnly={readOnly} />
+        <TagInput label="Soft skills" values={cv.softSkills} onChange={(v) => set('softSkills', v)} placeholder="e.g. Communication, Teamwork" readOnly={readOnly} />
+      </div>
       <div className="card stack">{head('languages')}<TagInput label="" values={cv.languages} onChange={(v) => set('languages', v)} placeholder="e.g. English, Urdu" readOnly={readOnly} /></div>
       <div className="card stack">
         {head('certifications')}

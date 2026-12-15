@@ -1,5 +1,5 @@
 // Home, Academic Record, Assessment, Parent Questionnaire, Confirmation (Figma 04–07, 16, 18)
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import {
@@ -625,91 +625,145 @@ export function Assessment() {
 }
 
 // ---------- 07 Parent Questionnaire ----------
+// One question card. Defined at module level: a component declared inside the page's render would be a new
+// component on every keystroke, so React would rebuild the card and the input would lose focus.
+function Question({ n, title, help, error, id, children }) {
+  return (
+    <div className={`card${error ? ' card-error' : ''}`} id={id}>
+      <div className="row row-top"><span className="step-num">{n}</span><div className="grow stack-sm"><h3>{title}</h3>{help && <p className="small muted">{help}</p>}</div></div>
+      {children}
+      {error && <p className="field-error" role="alert"><Icon name="error" size={14} />{error}</p>}
+    </div>
+  );
+}
+
+const emptyAnswers = () => ({ preferred_fields: [], monthly_budget: '', preferred_city: '', hostel_needed: null, max_fee: '', notes: '' });
+const answersFrom = (r) => ({
+  preferred_fields: r?.preferred_fields || [], monthly_budget: r?.monthly_budget || '', preferred_city: r?.preferred_city || '',
+  hostel_needed: r?.hostel_needed ?? null, max_fee: toForm(r?.max_fee), notes: r?.notes || '',
+});
+const sameAnswers = (a, b) => JSON.stringify({ ...a, preferred_fields: [...a.preferred_fields].sort() }) === JSON.stringify({ ...b, preferred_fields: [...b.preferred_fields].sort() });
+function questionnaireErrors(f) {
+  const e = {};
+  if (!f.preferred_fields.length) e.fields = 'Choose at least one field.';
+  if (f.max_fee && Number(f.max_fee) < 1000) e.max_fee = 'Enter the full yearly amount in PKR, e.g. 300000.';
+  if (f.notes.length > 500) e.notes = 'Please keep this under 500 characters.';
+  return e;
+}
+
 export function ParentQuestionnaire() {
   const { profile, studentId, activeChild } = useAuth();
   const navigate = useNavigate();
+  const { toast } = useUI();
   const [form, setForm] = useState(null);
+  const [saved, setSaved] = useState(null); // answers as stored in the database
+  const [restored, setRestored] = useState(false);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false); // blocks a second click before React re-renders
+  const [tried, setTried] = useState(false);
   const [saveError, setSaveError] = useState('');
   const { loading, error, data, reload } = useLoad(() => (studentId ? getParentResponse(studentId) : Promise.resolve(null)), [studentId]);
+  const draftKey = studentId ? `pq-draft:${studentId}` : null;
 
+  // load saved answers; unsaved answers from this session (e.g. after leaving the page) are restored on top
   useEffect(() => {
     if (loading || error) return;
-    const r = data || {};
-    setForm({
-      preferred_fields: r.preferred_fields || [],
-      monthly_budget: r.monthly_budget || '',
-      preferred_city: r.preferred_city || '',
-      hostel_needed: r.hostel_needed ?? null,
-      max_fee: toForm(r.max_fee),
-      notes: r.notes || '',
-    });
-  }, [loading, error, data]);
+    const fromDb = data ? answersFrom(data) : emptyAnswers();
+    let draft = null;
+    try { draft = draftKey && JSON.parse(sessionStorage.getItem(draftKey) || 'null'); } catch { draft = null; }
+    const useDraft = draft && !sameAnswers({ ...emptyAnswers(), ...draft }, fromDb);
+    setSaved(fromDb);
+    setForm(useDraft ? { ...emptyAnswers(), ...draft } : fromDb);
+    setRestored(Boolean(useDraft));
+    setTried(false); setSaveError('');
+  }, [loading, error, data, draftKey]);
+
+  // keep a draft while typing, so nothing is lost when moving to another page
+  useEffect(() => {
+    if (!form || !saved || !draftKey) return;
+    try {
+      if (sameAnswers(form, saved)) sessionStorage.removeItem(draftKey);
+      else sessionStorage.setItem(draftKey, JSON.stringify(form));
+    } catch { /* private mode: no draft */ }
+  }, [form, saved, draftKey]);
 
   if (!studentId) return <Screen title="Parent questionnaire"><EmptyState icon="link" title="No child linked" text="Link your child's account from Home first." action="Go to Home" onAction={() => navigate('/home')} /></Screen>;
   if (error) return <Screen title="Parent questionnaire"><ErrorState text={error} onRetry={reload} /></Screen>;
   if (loading || !form) return <Screen title="Parent questionnaire"><Skeleton cards={2} /></Screen>;
 
+  const set = (k, v) => setForm((s) => ({ ...s, [k]: v }));
   const toggleField = (f) => setForm((s) => ({
     ...s, preferred_fields: s.preferred_fields.includes(f) ? s.preferred_fields.filter((x) => x !== f) : [...s.preferred_fields, f],
   }));
-  const child = profile.role === 'parent' ? activeChild?.full_name?.split(' ')[0] || 'your child' : 'your child';
+  const child = activeChild?.full_name?.split(' ')[0] || 'your child';
+  const errors = tried ? questionnaireErrors(form) : {};
+  const changed = !saved || !sameAnswers(form, saved);
+  // a value saved earlier that is no longer in the list is still shown (and kept) instead of looking blank
+  const withSaved = (list, v) => (v && !list.includes(v) ? [v, ...list] : list);
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.preferred_fields.length) { setSaveError('Please choose at least one field in question 1.'); return; }
-    if (form.max_fee && Number(form.max_fee) < 1000) { setSaveError('Question 5: enter the full yearly amount in PKR.'); return; }
-    setSaveError(''); setBusy(true);
+    if (busy || sending.current) return; // no double submit
+    setTried(true);
+    const errs = questionnaireErrors(form);
+    if (Object.keys(errs).length) {
+      setSaveError('Please fix the highlighted questions.');
+      document.getElementById(errs.fields ? 'q-fields' : errs.max_fee ? 'q-fee' : 'q-notes')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    setSaveError(''); setBusy(true); sending.current = true;
     try {
-      await saveParentResponse(studentId, profile.id, { ...form, max_fee: toNum(form.max_fee) });
+      await saveParentResponse(studentId, profile.id, { ...form, notes: form.notes.trim(), max_fee: toNum(form.max_fee) });
+      try { sessionStorage.removeItem(draftKey); } catch { /* ignore */ }
+      setSaved(form); setRestored(false);
+      toast(data ? 'Your answers were updated.' : 'Your answers were saved.');
       navigate('/done');
-    } catch (err) { setSaveError(err.message); } finally { setBusy(false); }
+    } catch (err) {
+      setSaveError(`Your answers were not saved: ${err.message}. Please try again.`);
+    } finally { setBusy(false); sending.current = false; }
   };
 
-  const Q = ({ n, title, help, children }) => (
-    <div className="card">
-      <div className="row row-top"><span className="step-num">{n}</span><div className="grow stack-sm"><h3>{title}</h3>{help && <p className="small muted">{help}</p>}</div></div>
-      {children}
-    </div>
-  );
-
   return (
-    <Screen title="Parent questionnaire" subtitle={profile.role === 'parent' ? `Six simple questions about ${child}. Parents guide, the student decides.` : 'Fill this with your parent, or ask them to link their own account using your code from Profile.'} narrow>
+    <Screen title="Parent questionnaire" subtitle={`Six simple questions about ${child}. Parents guide, the student decides.`} narrow>
       <form className="stack" onSubmit={submit} noValidate>
-        <Q n={1} title={`Which fields do you think suit ${child}?`} help="Choose one or more. This counts for 10% of each career's match score.">
-          <div className="row-wrap">{Object.entries(FIELDS).map(([k, v]) => <Chip key={k} selected={form.preferred_fields.includes(k)} onClick={() => toggleField(k)}>{form.preferred_fields.includes(k) && <Icon name="check" size={14} />}{v}</Chip>)}</div>
-        </Q>
-        <Q n={2} title="Monthly education budget" help="Used to suggest universities your family can afford.">
-          <Field><select value={form.monthly_budget} onChange={(e) => setForm({ ...form, monthly_budget: e.target.value })}>
-            <option value="">Select a budget</option>{BUDGETS.map((b) => <option key={b}>{b}</option>)}
+        {data && !restored && <InfoBox icon="check_circle">You answered this on {new Date(data.updated_at).toLocaleDateString()}. Change anything below and press Update answers.</InfoBox>}
+        {restored && <InfoBox tone="warn">Your unsaved answers were restored. Press {data ? 'Update answers' : 'Submit answers'} to save them.</InfoBox>}
+        <Question n={1} id="q-fields" title={`Which fields do you think suit ${child}?`} help="Choose one or more. This counts for 10% of each career's match score." error={errors.fields}>
+          <div className="row-wrap" role="group" aria-label="Fields">{Object.entries(FIELDS).map(([k, v]) => <Chip key={k} selected={form.preferred_fields.includes(k)} onClick={() => toggleField(k)}>{form.preferred_fields.includes(k) && <Icon name="check" size={14} />}{v}</Chip>)}</div>
+        </Question>
+        <Question n={2} title="Monthly education budget" help="Used to suggest universities your family can afford.">
+          <Field><select value={form.monthly_budget} onChange={(e) => set('monthly_budget', e.target.value)} aria-label="Monthly education budget">
+            <option value="">Select a budget</option>{withSaved(BUDGETS, form.monthly_budget).map((b) => <option key={b} value={b}>{b}</option>)}
           </select></Field>
-        </Q>
-        <Q n={3} title="Preferred university city">
-          <Field><select value={form.preferred_city} onChange={(e) => setForm({ ...form, preferred_city: e.target.value })}>
-            <option value="">Select a city</option>{CITIES.map((c) => <option key={c}>{c}</option>)}
+        </Question>
+        <Question n={3} title="Preferred university city">
+          <Field><select value={form.preferred_city} onChange={(e) => set('preferred_city', e.target.value)} aria-label="Preferred university city">
+            <option value="">Select a city</option>{withSaved(CITIES, form.preferred_city).map((c) => <option key={c} value={c}>{c}</option>)}
           </select></Field>
-        </Q>
-        <Q n={4} title={`Will ${child} need a hostel?`}>
-          <div className="row-wrap">
-            <Chip selected={form.hostel_needed === true} onClick={() => setForm({ ...form, hostel_needed: true })}>Yes</Chip>
-            <Chip selected={form.hostel_needed === false} onClick={() => setForm({ ...form, hostel_needed: false })}>No</Chip>
+        </Question>
+        <Question n={4} title={`Will ${child} need a hostel?`}>
+          <div className="row-wrap" role="radiogroup" aria-label="Hostel needed">
+            <Chip role="radio" aria-checked={form.hostel_needed === true} selected={form.hostel_needed === true} onClick={() => set('hostel_needed', form.hostel_needed === true ? null : true)}>Yes</Chip>
+            <Chip role="radio" aria-checked={form.hostel_needed === false} selected={form.hostel_needed === false} onClick={() => set('hostel_needed', form.hostel_needed === false ? null : false)}>No</Chip>
           </div>
-        </Q>
-        <Q n={5} title="Maximum yearly fee you can afford (PKR)" help="Optional. If given, it is used instead of the monthly budget.">
-          <Field error={form.max_fee && Number(form.max_fee) < 1000 ? 'Enter the full yearly amount, e.g. 300000.' : ''}><input inputMode="numeric" value={form.max_fee} onChange={(e) => setForm({ ...form, max_fee: e.target.value.replace(/[^0-9]/g, '').slice(0, 8) })} placeholder="e.g. 300000" /></Field>
-          {form.max_fee && <p className="small muted">= {formatPKR(Number(form.max_fee))} per year</p>}
-        </Q>
-        <Q n={6} title="Anything else? (optional)">
-          <Field><textarea value={form.notes} maxLength={500} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="e.g. We prefer a university close to home." /></Field>
-        </Q>
+        </Question>
+        <Question n={5} id="q-fee" title="Maximum yearly fee you can afford (PKR)" help="Optional. If given, it is used instead of the monthly budget." error={errors.max_fee}>
+          <Field><input inputMode="numeric" value={form.max_fee} onChange={(e) => set('max_fee', e.target.value.replace(/[^0-9]/g, '').slice(0, 8))} placeholder="e.g. 300000" aria-label="Maximum yearly fee in PKR" /></Field>
+          {form.max_fee && Number(form.max_fee) >= 1000 && <p className="small muted">= {formatPKR(Number(form.max_fee))} per year</p>}
+        </Question>
+        <Question n={6} id="q-notes" title="Anything else? (optional)" error={errors.notes}>
+          <Field><textarea value={form.notes} maxLength={500} onChange={(e) => set('notes', e.target.value)} placeholder="e.g. We prefer a university close to home." aria-label="Other notes" /></Field>
+          <p className="small muted">{form.notes.length}/500</p>
+        </Question>
         {saveError && <InfoBox tone="error">{saveError}</InfoBox>}
-        <Button type="submit" size="lg" loading={busy}>{busy ? 'Saving…' : 'Submit answers'}</Button>
+        <Button type="submit" size="lg" loading={busy} disabled={busy || (Boolean(data) && !changed)}>
+          {busy ? 'Saving…' : data ? (changed ? 'Update answers' : 'No changes to save') : 'Submit answers'}
+        </Button>
       </form>
     </Screen>
   );
 }
 
-// ---------- 18 Confirmation – All set ----------
 export function Done() {
   const { studentId } = useAuth();
   const navigate = useNavigate();

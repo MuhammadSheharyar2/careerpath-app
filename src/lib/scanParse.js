@@ -13,6 +13,8 @@ export const FIELD_KEYWORDS = {
 };
 
 const titleCase = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
+/** Whole-word / whole-phrase match ("cad" must not match "academic", "excel" not "excellent"). */
+export const hasKeyword = (lowerText, w) => new RegExp(`(^|[^a-z0-9+#])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9+#])`).test(lowerText);
 const sectionAfter = (lines, re) => {
   const i = lines.findIndex((l) => re.test(l));
   if (i < 0) return [];
@@ -30,7 +32,7 @@ export function parseCvText(text) {
   const field_signals = {};
   const found = new Set();
   for (const [field, words] of Object.entries(FIELD_KEYWORDS)) {
-    const hits = words.filter((w) => lower.includes(w));
+    const hits = words.filter((w) => hasKeyword(lower, w));
     hits.forEach((w) => found.add(titleCase(w)));
     field_signals[field] = Math.min(10, hits.length * 2);
   }

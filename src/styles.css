@@ -1076,3 +1076,5 @@ a { color: var(--violet-a); }
 }
 .cv-paper .cvp-missing { color: #b45309; font-size: 18px; }
 @media print { body.print-cv .cv-paper .cvp-missing { display: none; } }
+.card-error { border-color: rgba(248, 113, 113, .55) !important; }
+.card .field-error { display: flex; align-items: center; gap: 6px; }

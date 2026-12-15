@@ -95,3 +95,31 @@ SQL  •  Excel  •  Power BI`);
     expect(r.skills).toEqual(['SQL', 'Excel', 'Power BI']);
   });
 });
+
+import { parseCvText, hasKeyword } from '../src/lib/scanParse.js';
+describe('CV & Skills: no imaginary skills', () => {
+  it('keywords match whole words only', () => {
+    const t = 'excellent academic record, volunteered in healthcare';
+    expect(['cad', 'excel', 'health'].map((w) => hasKeyword(t, w))).toEqual([false, false, false]);
+    expect(parseCvText('Excellent academic record in healthcare.').skills).toEqual([]);
+  });
+  it('splits technical and soft skills, removes duplicates and languages', () => {
+    const r = parseCvDetails(`EDUCATION
+BSc A – B
+2020 – 2024 | CGPA 3.2
+FSc C – D
+2018 – 2020
+SKILLS
+MATLAB, AutoCAD, Teamwork, Communication, Time Management, English, matlab
+LANGUAGES
+English, Urdu`);
+    expect(r.technicalSkills).toEqual(['MATLAB', 'AutoCAD']);
+    expect(r.softSkills).toEqual(['Teamwork', 'Communication', 'Time Management']);
+    expect(r.details.education.map((e) => e.dates)).toEqual(['2020 – 2024', '2018 – 2020']);
+  });
+  it('with no Skills section, only tools written in the CV are offered — and flagged', () => {
+    const r = parseCvDetails('EXPERIENCE\nIntern – Code Lab\n2024 – Present\n• Built reports in Excel and Python');
+    expect(r.skills).toEqual(['Python', 'Excel']);
+    expect(r.uncertain).toContain('skills');
+  });
+});

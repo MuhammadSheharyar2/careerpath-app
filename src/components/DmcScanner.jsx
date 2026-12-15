@@ -16,7 +16,6 @@ const DETAIL_FIELDS = [
   ['board', 'Board'], ['exam_type', 'Examination'], ['group', 'Group'], ['year', 'Year'], ['grade', 'Grade'], ['result', 'Result'],
 ];
 const STEPS = ['Checking photo quality', 'Straightening the page', 'Reading the marks table', 'Checking the numbers'];
-const CONF_LABEL = { high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence', unknown: 'Not scored' };
 let uid = 0;
 const toRow = (s) => ({
   id: (uid += 1), name: s.name || '', obtained: s.obtained ?? '', total: s.total ?? '',
@@ -243,9 +242,6 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
                 </button>
               ) : <div className="pdf-ph"><Icon name="description" size={36} /><span>{file?.name}</span></div>}
               <p className="muted small">Original image — kept unchanged on your device. {result.variant ? `Best read: ${result.variant.toLowerCase()}.` : ''}</p>
-              <div className="legend">
-                <span><i className="cdot high" />High</span><span><i className="cdot medium" />Medium</span><span><i className="cdot low" />Low</span><span><i className="cdot unknown" />Not scored</span>
-              </div>
             </aside>
 
             <div className="review-main">
@@ -265,22 +261,16 @@ export default function DmcScanner({ defaultLevel = 'matric', onApply, onManual 
 
               <div className="table-wrap">
                 <table className="table review-table">
-                  <thead><tr><th>Subject</th><th>Obtained</th><th>Total</th><th>Read quality</th><th>Status</th><th aria-label="Actions" /></tr></thead>
+                  <thead><tr><th>Subject</th><th>Obtained</th><th>Total</th><th>Status</th><th aria-label="Actions" /></tr></thead>
                   <tbody>
                     {checked.map((r) => (
                       <tr key={r.id} className={`rv-${r.status}`}>
                         <td data-label="Subject"><input list="dmc-subjects" value={r.name} onChange={(e) => edit(r.id, 'name', e.target.value)} placeholder="Subject name" aria-label="Subject name" /></td>
                         <td data-label="Obtained"><input className={r.status === 'invalid' ? 'bad' : ''} inputMode="numeric" value={r.obtained} onChange={(e) => edit(r.id, 'obtained', e.target.value)} placeholder="—" aria-label={`${r.name || 'Subject'} obtained marks`} /></td>
                         <td data-label="Total"><input inputMode="numeric" value={r.total} onChange={(e) => edit(r.id, 'total', e.target.value)} placeholder="—" aria-label={`${r.name || 'Subject'} total marks`} /></td>
-                        <td data-label="Read quality">
-                          {r.manual ? <span className="muted small">Typed by you</span> : (
-                            <span className="conf" title={r.conf !== null ? `OCR confidence ${r.conf}/100` : 'No confidence score available'}>
-                              <i className={`cdot ${r.confidence}`} />{CONF_LABEL[r.confidence]}{r.conf !== null ? ` (${r.conf})` : ''}
-                            </span>
-                          )}
-                        </td>
                         <td data-label="Status">
                           {statusChip(r)}
+                          {r.manual && <div className="muted small">Typed by you</div>}
                           {r.message && <div className="rv-msg">{r.message}</div>}
                         </td>
                         <td className="rv-actions">

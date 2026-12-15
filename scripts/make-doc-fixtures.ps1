@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $src = Join-Path $PSScriptRoot '..\tests\fixtures\docs\src' | Resolve-Path
 $out = Join-Path $PSScriptRoot '..\tests\fixtures\docs' | Resolve-Path
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-foreach ($n in 'dmc-hssc', 'dmc-multipage', 'dmc-scanned', 'cv-europass-filled') {
+foreach ($n in 'dmc-hssc', 'dmc-multipage', 'dmc-scanned', 'cv-europass-filled', 'cv-graduate-2page') {
   # Edge logs harmless messages to stderr, so run it as a separate process and wait
   Start-Process -FilePath $edge -Wait -WindowStyle Hidden -ArgumentList '--headless=new', '--disable-gpu', '--no-pdf-header-footer', '--allow-file-access-from-files', "--print-to-pdf=$out\$n.pdf", "file:///$src/$n.html"
 }

@@ -15,6 +15,21 @@ const HEADINGS = [
   ['interests', /^(interests|hobbies|interests & hobbies|hobbies & interests)$/],
   ['references', /^(references)$/],
 ];
+// Soft skills (everything else in a Skills section counts as technical / job skills)
+const SOFT = ['communication', 'teamwork', 'team work', 'team player', 'collaboration', 'leadership', 'problem solving', 'problem-solving',
+  'critical thinking', 'time management', 'adaptability', 'flexibility', 'creativity', 'public speaking', 'presentation', 'negotiation',
+  'interpersonal', 'decision making', 'decision-making', 'attention to detail', 'work ethic', 'conflict resolution', 'customer service',
+  'emotional intelligence', 'self-motivated', 'self motivated', 'organisational', 'organizational', 'multitasking', 'multi-tasking',
+  'stakeholder management', 'mentoring', 'coaching', 'empathy', 'patience', 'punctual', 'hardworking', 'hard working', 'responsibility', 'reliability',
+  'active listening', 'listening', 'writing skills', 'analytical thinking', 'management skills'];
+export const isSoftSkill = (skill) => { const k = ` ${skill.toLowerCase()} `; return SOFT.some((w) => k.includes(w)); };
+
+// Tools and technologies looked for in the whole CV only when it has no Skills section (shown as "please check")
+const TECH_TERMS = ['Python', 'Java', 'JavaScript', 'TypeScript', 'C++', 'C#', 'PHP', 'SQL', 'MySQL', 'PostgreSQL', 'MongoDB', 'HTML', 'CSS',
+  'React', 'Angular', 'Vue', 'Node.js', 'Django', 'Flask', 'Laravel', 'Git', 'Docker', 'Linux', 'AWS', 'Azure', 'Excel', 'Power BI', 'Tableau',
+  'MS Office', 'AutoCAD', 'MATLAB', 'Photoshop', 'Illustrator', 'Figma', 'Canva', 'WordPress', 'Flutter', 'Kotlin', 'Swift', 'Android',
+  'Machine Learning', 'Data Analysis', 'CCNA', 'Networking', 'Arduino', 'SPSS', 'QuickBooks', 'SAP', 'Salesforce'];
+
 export const CV_BLOCKS = ['personal', 'summary', 'education', 'experience', 'skills', 'languages', 'projects', 'certifications', 'achievements', 'interests'];
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -37,7 +52,7 @@ function headingOf(line) {
   }
   return null;
 }
-const isJunk = (l) => !/[A-Za-z]{3,}/.test(l) || (l.replace(/[^A-Za-z]/g, '').length < l.replace(/\s/g, '').length * 0.5 && !/\d{4}/.test(l));
+const isJunk = (l) => !DATES.test(l) && (!/[A-Za-z]{3,}/.test(l) || (l.replace(/[^A-Za-z]/g, '').length < l.replace(/\s/g, '').length * 0.5 && !/\d{4}/.test(l)));
 let LOCATION = '';
 const isContactLine = (l) => (LOCATION && l.includes(LOCATION) && l.length <= LOCATION.length + 6) || EMAIL.test(l) || LINKEDIN.test(l) || (PHONE.test(l) && l.replace(/[^\d]/g, '').length >= 10);
 
@@ -80,12 +95,18 @@ function items(lines) {
 function entries(lines) {
   const out = [];
   let cur = null;
-  for (const raw of lines) {
+  const nextLine = (i) => { for (let j = i + 1; j < lines.length; j += 1) if (lines[j] && lines[j].trim() && !isJunk(lines[j])) return lines[j].trim(); return ''; };
+  for (const [idx, raw] of lines.entries()) {
     if (!raw) continue;
     const bulleted = BULLET.test(raw);
     const l = raw.replace(BULLET, '').trim();
     if (!l || isJunk(l)) continue;
     if (bulleted && cur) { cur.description = cur.description ? `${cur.description} ${l}` : l; cur.bulletDesc = true; continue; }
+    // a title line whose dates come on the next line ("FSc – College" / "2018 – 2020") starts a new entry
+    const nx = nextLine(idx);
+    if (cur?.dates && !DATES.test(l) && !/[.!?]$/.test(l) && l.split(/\s+/).length <= 12 && DATES.test(nx) && (!nx.replace(DATES, '').trim() || /\|/.test(nx))) {
+      cur = { title: tidy(l), detail: '', dates: '', description: '' }; out.push(cur); continue;
+    }
     if (!bulleted && cur?.bulletDesc && !DATES.test(l)) { cur = { title: tidy(l), detail: '', dates: '', description: '' }; out.push(cur); continue; }
     const m = l.match(DATES);
     const text = m ? l.replace(m[0], '').replace(/\s{2,}/g, ' ').replace(/[|,–—-]\s*$/, '').trim() : l;
@@ -230,8 +251,17 @@ export function parseCvDetails(text) {
     const m = e.title.match(/^(.+?)\s+[—–]\s+(.+)$/);
     return m ? { ...e, title: m[1], detail: [m[2], e.detail].filter(Boolean).join(' · ') } : e;
   });
-  const skills = uniq(splitList(items(get('skills'))));
   const languages = uniq(splitList(items(get('languages'))));
+  // a skill must look like a skill: short, not a sentence, not a language already listed, no duplicates
+  const clean = (x) => x.replace(/^[-–:•·\s]+|[.;:\s]+$/g, '').trim();
+  let skills = uniq(splitList(items(get('skills'))).map(clean).filter((x) => x && x.split(/\s+/).length <= 6 && !languages.some((l) => l.toLowerCase().startsWith(x.toLowerCase()))));
+  if (!skills.length) {
+    const body = lines.join('\n');
+    skills = TECH_TERMS.filter((t) => new RegExp(`(^|[^A-Za-z0-9+#.])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#])`, 'i').test(body));
+    if (skills.length) uncertain.push('skills');
+  }
+  const softSkills = skills.filter(isSoftSkill);
+  const technicalSkills = skills.filter((x) => !isSoftSkill(x));
   const projects = items(get('projects')).map(project);
   const certifications = items(get('certifications'));
   const achievements = items(get('achievements')).map((a) => tidy(a, { sentence: true }));
@@ -242,7 +272,7 @@ export function parseCvDetails(text) {
   const realLines = lines.filter((l) => l.trim() && !headingOf(l) && !isJunk(l)).length;
   if (lines.dropped >= 6 && lines.dropped >= realLines) {
     const empty = { personal: { name: '', title: '', email: '', phone: '', location: '', linkedin: '' }, summary: '', education: [], experience: [], projects: [], languages: [], certifications: [] };
-    return { details: empty, skills: [], interests: [], achievements: [], missing: [...CV_BLOCKS], uncertain: [], headings: order, template: true };
+    return { details: empty, skills: [], technicalSkills: [], softSkills: [], interests: [], achievements: [], missing: [...CV_BLOCKS], uncertain: [], headings: order, template: true };
   }
   const found = {
     personal: Object.values(personal).some(Boolean), summary: Boolean(summary), education: education.length > 0,
@@ -252,7 +282,7 @@ export function parseCvDetails(text) {
   const missing = CV_BLOCKS.filter((b) => !found[b]);
   for (const k of ['name', 'email', 'phone']) if (!personal[k]) uncertain.push(`personal.${k}`);
   education.forEach((e, i) => { if (!e.dates) uncertain.push(`education.${i}.dates`); });
-  return { details, skills, interests, achievements, missing, uncertain, headings: order };
+  return { details, skills, technicalSkills, softSkills, interests, achievements, missing, uncertain, headings: order };
 }
 
 /** One line per education entry, for the older `education` text column (used in scoring). */
