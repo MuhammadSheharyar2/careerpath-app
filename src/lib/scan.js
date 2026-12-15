@@ -291,7 +291,7 @@ async function readTextOnDevice(kind, file, onProgress) {
     // result cards are tables: rebuild rows from word positions so each test stays on one line
     const text = kind === 'cv' ? data.text : linesFromWords(wordsOf(data)).map((l) => l.text).join('\n');
     const parsed = kind === 'cv' ? parseCvText(text) : parseTestText(text);
-    return { source: 'ocr', rawText: text.slice(0, 2000), ...parsed };
+    return { source: 'ocr', rawText: text.slice(0, 8000), ...parsed };
   } finally { worker.terminate().catch(() => {}); }
 }
 

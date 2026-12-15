@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './lib/auth';
-import { Splash, Screen, ErrorState } from './components/ui';
+import { Splash, Screen, ErrorState, EmptyState } from './components/ui';
 import { Landing } from './pages/landing';
 import { Login, Register, ChooseRole, ForgotPassword, ResetPassword } from './pages/auth';
 import { Home } from './pages/dashboard';
@@ -33,7 +33,7 @@ function PublicOnly({ children }) {
 }
 
 // Signed-in users only; optionally limited to some roles
-function Private({ children, roles }) {
+function Private({ children, roles, denied }) {
   const { session, profile, profileReady, profileError, refresh, signOut } = useAuth();
   const location = useLocation();
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
@@ -52,7 +52,11 @@ function Private({ children, roles }) {
     );
   }
   if (!profile.onboarded) return <Navigate to="/choose-role" replace />;
-  if (roles && !roles.includes(profile.role)) return <Navigate to={profile.role === 'admin' ? '/admin' : '/home'} replace />;
+  if (roles && !roles.includes(profile.role)) {
+    // Pages with a `denied` message explain the refusal instead of silently redirecting.
+    if (denied) return <Screen title={denied.title}><EmptyState icon="lock" title={denied.heading} text={denied.text} action="Go to dashboard" onAction={() => window.location.assign(profile.role === 'admin' ? '/admin' : '/home')} /></Screen>;
+    return <Navigate to={profile.role === 'admin' ? '/admin' : '/home'} replace />;
+  }
   return <Suspense fallback={<Splash />}>{children}</Suspense>;
 }
 
@@ -67,6 +71,8 @@ function NeedsRole() {
 const USER = ['student', 'parent'];
 const STUDENT = ['student'];
 const ADMIN = ['admin'];
+const PARENT_ONLY = ['parent'];
+const PARENTS_ONLY_MSG = { title: 'Parent questionnaire', heading: 'Only parents can open this page', text: 'The parent questionnaire is filled by a parent from their own CareerPath account after linking to you. Share your link code (Profile) with your parent so they can answer it.' };
 
 export default function App() {
   const { loading, recovering } = useAuth();
@@ -88,7 +94,7 @@ export default function App() {
       <Route path="/home" element={<Private><Home /></Private>} />
       <Route path="/academic" element={<Private roles={USER}><AcademicRecord /></Private>} />
       <Route path="/assessment" element={<Private roles={USER}><Assessment /></Private>} />
-      <Route path="/parent-questionnaire" element={<Private roles={USER}><ParentQuestionnaire /></Private>} />
+      <Route path="/parent-questionnaire" element={<Private roles={PARENT_ONLY} denied={PARENTS_ONLY_MSG}><ParentQuestionnaire /></Private>} />
       <Route path="/done" element={<Private roles={USER}><Done /></Private>} />
       <Route path="/cv" element={<Private roles={USER}><CvProfile /></Private>} />
       <Route path="/tests" element={<Private roles={USER}><TestResults /></Private>} />

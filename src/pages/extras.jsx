@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth';
 import { getCv, saveCv, getTests, addTests, deleteTest, getMockAttempts, saveMockAttempt, getStudentBundle, useLoad } from '../lib/data';
 import { scanDocument } from '../lib/scan';
 import { FIELD_KEYWORDS } from '../lib/scanParse';
+import { parseCvDetails, educationText, tidy, CV_BLOCKS } from '../lib/cvParse';
 import { FIELDS, computeRecommendations, bestField } from '../lib/recommend';
 import { QUESTION_BANK, MOCK_INFO, MOCK_MINUTES, shuffled } from '../lib/mockTests';
 import { Screen, Button, Field, Chip, Icon, Badge, InfoBox, Progress, ErrorState, EmptyState, Skeleton, useUI } from '../components/ui';
@@ -61,76 +62,235 @@ const signalsFromText = (cv) => {
   return Object.fromEntries(Object.entries(FIELD_KEYWORDS).map(([f, words]) => [f, Math.min(10, words.filter((w) => text.includes(w)).length * 2)]));
 };
 
-// ---------- CV & Skills ----------
+// ---------- CV & Skills (CV builder) ----------
+const BLANK_ENTRY = { title: '', detail: '', dates: '', description: '' };
+const BLOCK_LABEL = { personal: 'Personal details', summary: 'Professional summary', education: 'Education', experience: 'Experience & internships', skills: 'Skills', languages: 'Languages', projects: 'Projects', certifications: 'Certifications & courses', achievements: 'Achievements', interests: 'Interests' };
+
+/** Small flag next to a block title after a scan: not on the CV, or read without a clear heading. */
+function BlockFlag({ block, info }) {
+  if (!info) return null;
+  if (info.missing.includes(block)) return <span className="cv-flag">Not found on your CV — add it if you have it</span>;
+  if (info.uncertain.some((u) => u === block || u.startsWith(`${block}.`))) return <span className="cv-flag warn">Please check — not read clearly</span>;
+  return <span className="cv-flag ok">From your CV</span>;
+}
+
+function EntryList({ items, onChange, readOnly, labels, addLabel }) {
+  const set = (i, k, v) => onChange(items.map((e, j) => (j === i ? { ...e, [k]: v } : e)));
+  return (
+    <div className="stack-sm">
+      {items.length === 0 && <span className="muted small">None yet</span>}
+      {items.map((e, i) => (
+        <div className="cv-entry" key={i}>
+          <div className="cv-entry-grid">
+            <Field label={labels.title}><input value={e.title} onChange={(x) => set(i, 'title', x.target.value)} disabled={readOnly} /></Field>
+            <Field label={labels.dates}><input value={e.dates} onChange={(x) => set(i, 'dates', x.target.value)} placeholder="e.g. 2022 – 2024" disabled={readOnly} className={!e.dates && labels.needDates ? 'cv-missing' : ''} /></Field>
+            <Field label={labels.detail}><input value={e.detail} onChange={(x) => set(i, 'detail', x.target.value)} disabled={readOnly} /></Field>
+          </div>
+          {labels.description && <Field label={labels.description}><textarea rows={2} value={e.description} onChange={(x) => set(i, 'description', x.target.value)} disabled={readOnly} /></Field>}
+          {!readOnly && <Button type="button" variant="ghost" className="btn-small" onClick={() => onChange(items.filter((_, j) => j !== i))}><Icon name="delete" size={16} />Remove</Button>}
+        </div>
+      ))}
+      {!readOnly && <div><Button type="button" variant="secondary" className="btn-small" onClick={() => onChange([...items, { ...BLANK_ENTRY }])}><Icon name="add" size={16} />{addLabel}</Button></div>}
+    </div>
+  );
+}
+
+const fromRow = (r) => {
+  const d = r?.details || {};
+  const education = d.education?.length ? d.education : r?.education ? [{ ...BLANK_ENTRY, title: r.education }] : [];
+  return {
+    personal: { name: '', title: '', email: '', phone: '', location: '', linkedin: '', ...(d.personal || {}) },
+    summary: d.summary || '', education, experience: d.experience || [], projects: d.projects || [],
+    languages: d.languages || [], certifications: d.certifications || [],
+    skills: r?.skills || [], interests: r?.interests || [], achievements: r?.achievements || [],
+    field_signals: r?.field_signals || {}, source: r?.source || 'manual',
+  };
+};
+const hasContent = (c) => Boolean(Object.values(c.personal).some(Boolean) || c.summary || c.education.length || c.experience.length || c.projects.length
+  || c.languages.length || c.certifications.length || c.skills.length || c.interests.length || c.achievements.length);
+
+async function fileKey(file) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return `cv-scan:${[...new Uint8Array(buf)].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+  } catch { return null; }
+}
+
+/** Printable CV (also used for "Download PDF" through the browser's Save as PDF). */
+function CvPreview({ cv }) {
+  const p = cv.personal;
+  const contact = [p.email, p.phone, p.location, p.linkedin].filter(Boolean);
+  const Section = ({ title, show, children }) => (show ? <section><h3>{title}</h3>{children}</section> : null);
+  const Entries = ({ list }) => list.filter((e) => e.title || e.detail).map((e, i) => (
+    <div className="cvp-entry" key={i}>
+      <div className="cvp-row"><b>{e.title}</b><span>{e.dates}</span></div>
+      {e.detail && <div className="cvp-sub">{e.detail}</div>}
+      {e.description && <p>{e.description}</p>}
+    </div>
+  ));
+  return (
+    <div className="cv-paper" aria-label="CV preview">
+      <header>
+        {p.name ? <h2>{p.name}</h2> : <h2 className="cvp-missing">Add your name in Personal details</h2>}
+        {p.title && <div className="cvp-title">{p.title}</div>}
+        {contact.length > 0 && <div className="cvp-contact">{contact.join('  ·  ')}</div>}
+      </header>
+      <Section title="Professional Summary" show={cv.summary}><p>{cv.summary}</p></Section>
+      <Section title="Education" show={cv.education.length}><Entries list={cv.education} /></Section>
+      <Section title="Experience" show={cv.experience.length}><Entries list={cv.experience} /></Section>
+      <Section title="Projects" show={cv.projects.length}>{cv.projects.filter((x) => x.title).map((x, i) => <div className="cvp-entry" key={i}><b>{x.title}</b>{x.detail && <span className="cvp-sub"> {x.detail}</span>}</div>)}</Section>
+      <Section title="Skills" show={cv.skills.length}><p>{cv.skills.join(' · ')}</p></Section>
+      <Section title="Certifications & Courses" show={cv.certifications.length}><ul>{cv.certifications.map((x) => <li key={x}>{x}</li>)}</ul></Section>
+      <Section title="Achievements" show={cv.achievements.length}><ul>{cv.achievements.map((x) => <li key={x}>{x}</li>)}</ul></Section>
+      <Section title="Languages" show={cv.languages.length}><p>{cv.languages.join(' · ')}</p></Section>
+      <Section title="Interests" show={cv.interests.length}><p>{cv.interests.join(' · ')}</p></Section>
+    </div>
+  );
+}
+
 export function CvProfile() {
   const { profile, studentId } = useAuth();
   const navigate = useNavigate();
+  const { confirm } = useUI();
   const readOnly = profile.role !== 'student';
   const [cv, setCv] = useState(null);
   const [scan, setScan] = useState(null);
+  const [scanInfo, setScanInfo] = useState(null); // { missing, uncertain } after a scan
+  const [checked, setChecked] = useState(false);
+  const [preview, setPreview] = useState(false);
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
   const { loading, error, data, reload } = useLoad(() => (studentId ? getCv(studentId) : Promise.resolve(null)), [studentId]);
 
-  useEffect(() => {
-    if (loading || error) return;
-    const r = data || {};
-    setCv({
-      education: r.education || '', skills: r.skills || [], interests: r.interests || [],
-      achievements: r.achievements || [], field_signals: r.field_signals || {}, source: r.source || 'manual',
-    });
-  }, [loading, error, data]);
+  useEffect(() => { if (!loading && !error) setCv(fromRow(data)); }, [loading, error, data]);
 
   if (!studentId) return <Screen title="CV & Skills"><EmptyState icon="link" title="No child linked" action="Go to Home" onAction={() => navigate('/home')} /></Screen>;
   if (error) return <Screen title="CV & Skills"><ErrorState text={error} onRetry={reload} /></Screen>;
   if (loading || !cv) return <Screen title="CV & Skills"><Skeleton cards={2} /></Screen>;
 
-  const merge = (a, b) => [...a, ...b.filter((x) => !a.some((y) => y.toLowerCase() === x.toLowerCase()))];
+  const set = (k, v) => setCv((c) => ({ ...c, [k]: v }));
+  const setP = (k, v) => setCv((c) => ({ ...c, personal: { ...c.personal, [k]: v } }));
+
   const onFile = async (file) => {
     setScan({ busy: true, text: 'Reading your CV…' }); setMsg(null);
     try {
-      const r = await scanDocument('cv', file, (p, label) => setScan({ busy: true, progress: p, text: label || `Reading… ${p}%` }));
-      if (!r.is_cv) { setScan({ ok: false, text: "This doesn't look like a CV, or the photo is unclear. Try a clearer photo or type your details below." }); return; }
+      // the same file is never read twice in this session
+      const key = await fileKey(file);
+      let result = key && JSON.parse(sessionStorage.getItem(key) || 'null');
+      if (!result) {
+        const r = await scanDocument('cv', file, (p, label) => setScan({ busy: true, progress: p, text: label || `Reading… ${p}%` }));
+        const parsed = r.rawText ? parseCvDetails(r.rawText) : null;
+        result = {
+          source: r.source, is_cv: r.is_cv, field_signals: r.field_signals || {},
+          details: parsed?.details || {}, skills: parsed?.skills?.length ? parsed.skills : r.skills || [],
+          interests: parsed?.interests?.length ? parsed.interests : r.interests || [],
+          achievements: parsed?.achievements?.length ? parsed.achievements : r.achievements || [],
+          missing: parsed?.missing || [], uncertain: parsed?.uncertain || [],
+        };
+        if (key) try { sessionStorage.setItem(key, JSON.stringify(result)); } catch { /* storage full: just don't cache */ }
+      }
+      const d = result.details;
+      const read = fromRow({ details: d, skills: result.skills, interests: result.interests, achievements: result.achievements, field_signals: result.field_signals, source: result.source });
+      if (!result.is_cv && !hasContent(read)) { setScan({ ok: false, text: "This doesn't look like a CV, or the photo is unclear. Try a clearer photo or type your details below." }); return; }
+
+      let replace = true;
+      if (hasContent(cv)) {
+        replace = await confirm({ title: 'Fill the form from this CV?', text: 'Fields that already have details will be replaced by what was read from the file. Choose Cancel to fill only the empty fields. Nothing is saved until you press Save.', confirmLabel: 'Replace fields' });
+      }
+      const pick = (cur, next) => (replace ? (Array.isArray(next) ? (next.length ? next : cur) : next || cur) : (Array.isArray(cur) ? (cur.length ? cur : next) : cur || next));
       setCv((c) => ({
-        education: c.education || r.education || '',
-        skills: merge(c.skills, r.skills), interests: merge(c.interests, r.interests), achievements: merge(c.achievements, r.achievements),
-        field_signals: r.field_signals, source: r.source,
+        personal: Object.fromEntries(Object.keys(c.personal).map((k) => [k, pick(c.personal[k], read.personal[k])])),
+        summary: pick(c.summary, read.summary), education: pick(c.education, read.education), experience: pick(c.experience, read.experience),
+        projects: pick(c.projects, read.projects), languages: pick(c.languages, read.languages), certifications: pick(c.certifications, read.certifications),
+        skills: pick(c.skills, read.skills), interests: pick(c.interests, read.interests), achievements: pick(c.achievements, read.achievements),
+        field_signals: read.field_signals, source: result.source === 'ai' ? 'ai' : 'ocr',
       }));
-      setScan({ ok: true, text: `${r.source === 'ai' ? 'AI read' : 'Read'} your CV: ${r.skills.length} skills, ${r.achievements.length} achievements. Check them below, then tap Save.` });
+      setScanInfo({ missing: result.missing, uncertain: result.uncertain }); setChecked(false);
+      const filled = CV_BLOCKS.filter((b) => !result.missing.includes(b));
+      setScan({ ok: true, text: `Read ${filled.length} of ${CV_BLOCKS.length} sections from your CV. Check every field below — blocks marked "Please check" or "Not found" need your attention — then confirm and save.` });
     } catch (e) { setScan({ ok: false, text: e.message }); }
   };
 
   const save = async () => {
     setMsg(null);
-    const achievements = cv.achievements.map((a) => a.trim()).filter(Boolean);
-    if (!cv.education.trim() && !cv.skills.length && !cv.interests.length && !achievements.length) {
-      setMsg({ ok: false, text: 'Nothing to save yet. Scan your CV or add your education, at least one skill, interest or achievement first.' });
-      return;
-    }
+    if (!hasContent(cv)) { setMsg({ ok: false, text: 'Nothing to save yet. Scan your CV or add some details first.' }); return; }
+    if (scanInfo && !checked) { setMsg({ ok: false, text: 'Please check the details read from your CV and tick "I have checked these details" first.' }); return; }
+    if (data && !(await confirm({ title: 'Replace your saved CV?', text: 'Your saved CV will be updated with the details on this page.', confirmLabel: 'Replace saved CV' }))) return;
     setBusy(true);
     try {
-      const fromText = signalsFromText(cv);
+      const clean = (list) => list.map((e) => ({ title: tidy(e.title), detail: tidy(e.detail), dates: e.dates.trim(), description: tidy(e.description, { sentence: Boolean(e.description.trim()) }) })).filter((e) => e.title || e.detail || e.description);
+      const education = clean(cv.education);
+      const experience = clean(cv.experience);
+      const achievements = cv.achievements.map((a) => a.trim()).filter(Boolean);
+      const certifications = cv.certifications.map((a) => a.trim()).filter(Boolean);
+      const next = { ...cv, education, experience, achievements, certifications, summary: tidy(cv.summary, { sentence: Boolean(cv.summary.trim()) }) };
+      const fromText = signalsFromText({ education: educationText(education), skills: next.skills, interests: next.interests, achievements: [...achievements, ...experience.map((e) => `${e.title} ${e.description}`)] });
       const field_signals = Object.fromEntries(Object.keys(FIELDS).map((f) => [f, Math.max(Number(cv.field_signals[f]) || 0, fromText[f])]));
-      await saveCv(studentId, { ...cv, achievements, education: cv.education.trim() || null, field_signals });
-      setCv((c) => ({ ...c, field_signals }));
+      await saveCv(studentId, {
+        education: educationText(education) || null, skills: next.skills, interests: next.interests, achievements, field_signals, source: cv.source,
+        details: { personal: next.personal, summary: next.summary, education, experience, projects: next.projects.filter((x) => x.title), languages: next.languages, certifications },
+      });
+      setCv({ ...next, field_signals }); setScanInfo(null); reload();
       setMsg({ ok: true, text: 'Saved. Your CV now counts towards your career recommendations.' });
     } catch (e) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
   };
 
+  const downloadPdf = () => {
+    const title = document.title;
+    document.title = `${cv.personal.name || 'My'} CV`;
+    document.body.classList.add('print-cv');
+    const done = () => { document.body.classList.remove('print-cv'); document.title = title; window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setPreview(true);
+    setTimeout(() => { window.print(); setTimeout(done, 1000); }, 50);
+  };
+
   const signals = Object.entries(cv.field_signals || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const head = (block, extra) => <div className="cv-block-head"><h3>{BLOCK_LABEL[block]}</h3><BlockFlag block={block} info={scanInfo} />{extra}</div>;
+  const P = (k, label, placeholder) => (
+    <Field label={label}><input value={cv.personal[k]} onChange={(e) => setP(k, e.target.value)} placeholder={placeholder} disabled={readOnly} className={scanInfo && !cv.personal[k] ? 'cv-missing' : ''} /></Field>
+  );
 
   return (
     <Screen title="CV & Skills">
-      <p className="muted">Optional. Your skills, hobbies and achievements add a little to your career match.</p>
+      <p className="muted">Build your CV here. Scan an existing CV to fill the blocks, check them, then save, preview or download it as a PDF. Skills and achievements also add a little to your career match.</p>
       {!readOnly && (
-        <ScanCard title="Scan your CV" text="Upload a photo or PDF of your CV. Skills, interests and achievements are filled in for you." button="Scan CV (photo or PDF)" onFile={onFile} state={scan} />
+        <ScanCard title="Scan your CV" text="Upload a photo or screenshot of your CV. Each section is filled into the matching block below. Nothing is added that is not on your CV." button="Scan CV (photo)" onFile={onFile} state={scan} />
       )}
-      <Field label="Education"><input value={cv.education} onChange={(e) => setCv({ ...cv, education: e.target.value })} placeholder="e.g. FSc Pre-Engineering, Govt College Peshawar" disabled={readOnly} /></Field>
-      <TagInput label="Skills" values={cv.skills} onChange={(v) => setCv({ ...cv, skills: v })} placeholder="e.g. Python, Public speaking" readOnly={readOnly} />
-      <TagInput label="Interests & hobbies" values={cv.interests} onChange={(v) => setCv({ ...cv, interests: v })} placeholder="e.g. Robotics, Reading" readOnly={readOnly} />
-      <Field label="Achievements (one per line)">
-        <textarea value={cv.achievements.join('\n')} onChange={(e) => setCv({ ...cv, achievements: e.target.value.split('\n') })} onBlur={() => setCv({ ...cv, achievements: cv.achievements.map((a) => a.trim()).filter(Boolean) })} placeholder={'e.g. 1st position in science fair\nFirst aid certificate'} disabled={readOnly} />
-      </Field>
+
+      <div className="card stack">
+        {head('personal')}
+        <div className="cv-grid">{P('name', 'Full name')}{P('title', 'Headline', 'e.g. Computer Science Student')}{P('email', 'Email')}{P('phone', 'Phone')}{P('location', 'City, country')}{P('linkedin', 'LinkedIn / website')}</div>
+      </div>
+      <div className="card stack">
+        {head('summary')}
+        <Field><textarea rows={3} value={cv.summary} onChange={(e) => set('summary', e.target.value)} placeholder="2–3 sentences about you" disabled={readOnly} /></Field>
+      </div>
+      <div className="card stack">{head('education')}<EntryList items={cv.education} onChange={(v) => set('education', v)} readOnly={readOnly} addLabel="Add education" labels={{ title: 'Institution / qualification', detail: 'Degree, group or details', dates: 'Years', needDates: Boolean(scanInfo) }} /></div>
+      <div className="card stack">{head('experience')}<EntryList items={cv.experience} onChange={(v) => set('experience', v)} readOnly={readOnly} addLabel="Add experience" labels={{ title: 'Role', detail: 'Organisation', dates: 'Years', description: 'What you did' }} /></div>
+      <div className="card stack">
+        {head('projects')}
+        {cv.projects.length === 0 && <span className="muted small">None yet</span>}
+        {cv.projects.map((x, i) => (
+          <div className="cv-grid" key={i}>
+            <Field label="Project"><input value={x.title} onChange={(e) => set('projects', cv.projects.map((y, j) => (j === i ? { ...y, title: e.target.value } : y)))} disabled={readOnly} /></Field>
+            <Field label="Details" trailing={!readOnly && <button type="button" className="icon-btn" aria-label="Remove project" onClick={() => set('projects', cv.projects.filter((_, j) => j !== i))}><Icon name="delete" size={16} /></button>}><input value={x.detail} onChange={(e) => set('projects', cv.projects.map((y, j) => (j === i ? { ...y, detail: e.target.value } : y)))} disabled={readOnly} /></Field>
+          </div>
+        ))}
+        {!readOnly && <div><Button type="button" variant="secondary" className="btn-small" onClick={() => set('projects', [...cv.projects, { title: '', detail: '' }])}><Icon name="add" size={16} />Add project</Button></div>}
+      </div>
+      <div className="card stack">{head('skills')}<TagInput label="" values={cv.skills} onChange={(v) => set('skills', v)} placeholder="e.g. Python, Public speaking" readOnly={readOnly} /></div>
+      <div className="card stack">{head('languages')}<TagInput label="" values={cv.languages} onChange={(v) => set('languages', v)} placeholder="e.g. English, Urdu" readOnly={readOnly} /></div>
+      <div className="card stack">
+        {head('certifications')}
+        <Field><textarea rows={2} value={cv.certifications.join('\n')} onChange={(e) => set('certifications', e.target.value.split('\n'))} placeholder="One per line, e.g. CCNA (2024)" disabled={readOnly} /></Field>
+      </div>
+      <div className="card stack">
+        {head('achievements')}
+        <Field><textarea rows={3} value={cv.achievements.join('\n')} onChange={(e) => set('achievements', e.target.value.split('\n'))} placeholder={'One per line, e.g. 1st position in science fair'} disabled={readOnly} /></Field>
+      </div>
+      <div className="card stack">{head('interests')}<TagInput label="" values={cv.interests} onChange={(v) => set('interests', v)} placeholder="e.g. Robotics, Reading" readOnly={readOnly} /></div>
+
       {signals.length > 0 && (
         <div className="card flat">
           <h3>Your CV points to</h3>
@@ -139,8 +299,16 @@ export function CvProfile() {
           ))}
         </div>
       )}
+      {scanInfo && !readOnly && (
+        <label className="confirm-box"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />I have checked these details against my CV and corrected anything that was wrong.</label>
+      )}
       {msg && <InfoBox icon={msg.ok ? 'check_circle' : 'error'} tone={msg.ok ? 'info' : 'error'}>{msg.text}</InfoBox>}
-      {!readOnly && <Button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save CV Details'}</Button>}
+      <div className="row-wrap">
+        {!readOnly && <Button onClick={save} disabled={busy || (scanInfo && !checked)}>{busy ? 'Saving…' : 'Save CV'}</Button>}
+        <Button variant="secondary" onClick={() => setPreview((v) => !v)}><Icon name="visibility" size={18} />{preview ? 'Hide preview' : 'Preview CV'}</Button>
+        <Button variant="secondary" onClick={downloadPdf} disabled={!hasContent(cv)}><Icon name="file" size={18} />Download PDF</Button>
+      </div>
+      {preview && <CvPreview cv={cv} />}
     </Screen>
   );
 }

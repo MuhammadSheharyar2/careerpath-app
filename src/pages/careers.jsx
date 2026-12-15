@@ -129,7 +129,7 @@ export function Recommendations() {
   else body = (
     <>
       {!isParentComplete(data.parent) && (
-        <InfoBox tone="warn">The parent questionnaire is not filled yet, so parent preference counts as neutral (50). <button className="link-btn" onClick={() => navigate('/parent-questionnaire')}>Fill it now</button></InfoBox>
+        <InfoBox tone="warn">The parent questionnaire is not filled yet, so parent preference counts as neutral (50). {profile.role === 'parent' ? <button className="link-btn" onClick={() => navigate('/parent-questionnaire')}>Fill it now</button> : 'Ask your parent to link to your account and fill it from theirs.'}</InfoBox>
       )}
       <BestFieldCard best={bestField(recs, data.assessment?.answers)} canChoose={profile.role === 'student'}
         onChoose={async (field) => { await saveAssessment(studentId, { ...data.assessment.answers, tiebreak: field }, true); reload(); }} />

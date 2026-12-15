@@ -56,7 +56,7 @@ export function GoogleLogo() {
 const NAV = {
   student: [
     ['Overview', [['/home', 'Dashboard', 'home'], ['/profile', 'My profile', 'person']]],
-    ['My information', [['/academic', 'Academic records', 'school'], ['/assessment', 'Career assessment', 'assignment'], ['/parent-questionnaire', 'Parent input', 'people'], ['/cv', 'CV & skills', 'file']]],
+    ['My information', [['/academic', 'Academic records', 'school'], ['/assessment', 'Career assessment', 'assignment'], ['/cv', 'CV & skills', 'file']]],
     ['Guidance', [['/careers', 'Recommendations', 'work'], ['/compare', 'Compare careers', 'compare_arrows'], ['/skills', 'Skill gap & progress', 'target'], ['/universities', 'Universities', 'account_balance'], ['/saved', 'Saved universities', 'bookmark']]],
     ['Practice', [['/tests', 'Test results', 'award'], ['/mock', 'Mock tests', 'checklist']]],
   ],

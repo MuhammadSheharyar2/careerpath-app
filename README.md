@@ -41,7 +41,7 @@ src/
   lib/search.js        normalised university search with aliases
   lib/scan*.js         DMC / CV OCR
   pages/               landing, auth, dashboard, student, careers, universities, skills, account, admin, extras, legal
-supabase/              schema.sql, seed.sql, migration-002…006 (run in order)
+supabase/              schema.sql, seed.sql, migration-002…008 (run in order)
 android/               native Android project (Capacitor)
 assets/                icon + splash sources (npm run android:assets)
 tests/                 Vitest unit tests
@@ -74,7 +74,8 @@ Never put the Supabase **service-role** key in the frontend, `.env.production` o
 1. Create a project at supabase.com (or reuse the existing one).
 2. SQL Editor → run, in order: `supabase/schema.sql`, `supabase/seed.sql`, `supabase/migration-002-cv-tests-mock.sql`,
    `supabase/migration-003-more-universities.sql`, `supabase/migration-004-v3.sql`,
-   `supabase/migration-005-marks-integrity.sql`, `supabase/migration-006-marks-check-per-level.sql`.
+   `supabase/migration-005-marks-integrity.sql`, `supabase/migration-006-marks-check-per-level.sql`,
+   `supabase/migration-007-parent-questionnaire-parents-only.sql`, `supabase/migration-008-cv-details.sql`.
    All scripts are idempotent and only add tables/columns/policies — they never delete user data.
 3. Authentication → URL Configuration: Site URL = your Vercel URL; add redirect URLs
    `https://<your-app>.vercel.app/**`, `http://localhost:5173/**` and `com.careerpath.app://login-callback`.

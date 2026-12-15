@@ -56,7 +56,7 @@ function useDashboard(studentId, isStudent) {
     const steps = [
       { key: 'academic', label: 'Academic records', text: 'Matric / Intermediate marks', icon: 'school', to: '/academic', done: isAcademicComplete(d.academic) },
       { key: 'assessment', label: 'Career assessment', text: '13 questions, about 5 minutes', icon: 'assignment', to: '/assessment', done: isAssessmentComplete(d.assessment) },
-      { key: 'parent', label: 'Parent questionnaire', text: 'Preferences, budget and city', icon: 'people', to: '/parent-questionnaire', done: isParentComplete(d.parent) },
+      { key: 'parent', label: 'Parent questionnaire', text: isStudent ? 'Filled by your parent from their own account' : 'Preferences, budget and city', icon: 'people', to: isStudent ? null : '/parent-questionnaire', done: isParentComplete(d.parent) },
     ];
     const activity = [
       d.academic?.updated_at && ['school', 'Academic record updated', d.academic.updated_at],
@@ -73,7 +73,7 @@ function useDashboard(studentId, isStudent) {
 // ---------------------------------------------------------------- shared cards
 function Welcome({ eyebrow, title, text, steps, isParent, onGo }) {
   const done = steps.filter((s) => s.done).length;
-  const next = steps.find((s) => !s.done && (!isParent || s.key === 'parent')) || steps.find((s) => !s.done);
+  const next = steps.find((s) => !s.done && s.to && (!isParent || s.key === 'parent')) || steps.find((s) => !s.done);
   return (
     <section className="welcome">
       <div className="stack">
@@ -92,7 +92,7 @@ function Welcome({ eyebrow, title, text, steps, isParent, onGo }) {
               <span className="label-caps">{isParent && next.key !== 'parent' ? 'Waiting for your child' : 'Next step'}</span>
               <b>{next.label}</b>
             </div>
-            {(!isParent || next.key === 'parent') && <Button onClick={() => onGo(next.to)}>Continue <Icon name="chevron_right" size={16} /></Button>}
+            {next.to && (!isParent || next.key === 'parent') && <Button onClick={() => onGo(next.to)}>Continue <Icon name="chevron_right" size={16} /></Button>}
           </div>
         ) : (
           <div className="welcome-next"><Icon name="check_circle" size={22} color="#E879F9" /><b className="grow">Profile complete — recommendations are fully personalised.</b></div>
@@ -113,10 +113,10 @@ function StepsCard({ steps, isParent, onGo }) {
       </div>
       <div className="steps">
         {steps.map((s, i) => (
-          <button key={s.key} type="button" className={`step${s.done ? ' done' : ''}`} onClick={() => onGo(s.to)}>
+          <button key={s.key} type="button" className={`step${s.done ? ' done' : ''}`} onClick={() => s.to && onGo(s.to)} disabled={!s.to} style={s.to ? undefined : { cursor: 'default' }}>
             <span className="step-num">{s.done ? <Icon name="check" size={16} /> : i + 1}</span>
             <span className="grow stack-sm" style={{ gap: 0 }}><b>{s.label}</b><span className="small muted">{s.text}</span></span>
-            <span className={`pill ${s.done ? 'pill-ok' : 'pill-neutral'}`}>{s.done ? 'Done' : isParent && s.key !== 'parent' ? 'Student' : 'To do'}</span>
+            <span className={`pill ${s.done ? 'pill-ok' : 'pill-neutral'}`}>{s.done ? 'Done' : isParent && s.key !== 'parent' ? 'Student' : !isParent && s.key === 'parent' ? 'Parent' : 'To do'}</span>
           </button>
         ))}
       </div>

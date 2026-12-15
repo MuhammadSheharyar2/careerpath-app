@@ -127,7 +127,7 @@ export function Profile() {
       <div className="stack-sm">
         {isStudent && <ListRow icon="school" label="Academic records" onClick={() => navigate('/academic')} />}
         {isStudent && <ListRow icon="bookmark" label="Saved universities" onClick={() => navigate('/saved')} />}
-        {profile.role !== 'admin' && <ListRow icon="people" label="Parent questionnaire" onClick={() => navigate('/parent-questionnaire')} />}
+        {profile.role === 'parent' && <ListRow icon="people" label="Parent questionnaire" onClick={() => navigate('/parent-questionnaire')} />}
         {profile.role === 'admin' && <ListRow icon="dashboard" label="Admin panel" onClick={() => navigate('/admin')} />}
         <ListRow icon="settings" label="Settings" onClick={() => navigate('/settings')} />
         <ListRow icon="logout" label="Log out" danger onClick={logout} />
