@@ -80,6 +80,36 @@ function findSubject(line) {
   return null;
 }
 
+const UNITS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS = { twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+/**
+ * "One Hundred Forty-Six" -> 146, "One Thousand Ninety" -> 1090. Returns null unless every word is a
+ * number word (OCR noise is never guessed into a number).
+ */
+export function wordsToNumber(text) {
+  const ws = String(text).toLowerCase().replace(/[-–]/g, ' ').replace(/\band\b/g, ' ').split(/\s+/).filter(Boolean);
+  if (!ws.length) return null;
+  let total = 0; let cur = 0;
+  for (const w of ws) {
+    if (w in UNITS) cur += UNITS[w];
+    else if (w in TENS) cur += TENS[w];
+    else if (w === 'hundred') cur = (cur || 1) * 100;
+    else if (w === 'thousand') { total += (cur || 1) * 1000; cur = 0; } else return null;
+  }
+  return total + cur;
+}
+
+/** The marks written in words at the end of a line (the "In Words" column), if it reads as a number. */
+function marksInWords(line, afterX) {
+  const ws = line.words.filter((w) => w.x0 > afterX && /^[A-Za-z-]+$/.test(w.text));
+  // longest run of number words at the end of the line
+  for (let i = 0; i < ws.length; i += 1) {
+    const n = wordsToNumber(ws.slice(i).map((w) => w.text).join(' '));
+    if (n !== null) return { value: n, conf: Math.min(...ws.slice(i).map((w) => w.conf ?? 0)) };
+  }
+  return null;
+}
+
 /** Finds column positions from header words ("Max", "Obtained", "Total", "Grade"). */
 export function detectColumns(lines) {
   for (let i = 0; i < lines.length; i += 1) {
@@ -134,7 +164,28 @@ export function readMarks(tokens, cols) {
     }
   }
 
-  // 2. No usable header: the maximum is the first common maximum (100, 75, 150, 200 …) on the line
+  // 2. Multi-column layouts (e.g. 9th/10th theory + practical): the last number is the obtained total and the
+  //    numbers just before it are its parts. The column right before those parts is the subject's total
+  //    marks when it is at least the obtained total. Example: 75 75 150 | 75 75 | 150  ->  150 / 150.
+  if (tokens.length >= 4) {
+    const v = tokens.map((t) => t.value);
+    const last = v.length - 1;
+    for (let k = last - 2; k >= 0; k -= 1) {
+      const parts = v.slice(k + 1, last);
+      const partsSum = parts.reduce((a, x) => a + x, 0);
+      if (partsSum !== v[last] || v[k] < v[last] || !COMMON_MAX.includes(v[k])) continue;
+      const maxParts = v.slice(0, k);
+      const maxOk = !maxParts.length || maxParts.reduce((a, x) => a + x, 0) === v[k];
+      return {
+        obtained: v[last], total: v[k], conf: confOf(tokens[k], ...tokens.slice(k + 1)), checked: true,
+        needsCheck: !maxOk,
+        note: maxOk ? `Parts add up: ${parts.join(' + ')} = ${v[last]} out of ${v[k]}.`
+          : `Obtained marks add up (${parts.join(' + ')} = ${v[last]}), but please confirm the total marks (${v[k]}).`,
+      };
+    }
+  }
+
+  // 3. No usable header: the maximum is the first common maximum (100, 75, 150, 200 …) on the line
   const maxIdx = tokens.findIndex((t) => COMMON_MAX.includes(t.value));
   if (maxIdx < 0) {
     // can't tell which number is the total: keep the only number as obtained, leave the total empty
@@ -169,14 +220,16 @@ const titleCase = (s) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCas
 /** Student and exam details. Everything is "as read" and shown for checking. */
 export function readDetails(text) {
   const flat = text.replace(/[ \t]+/g, ' ');
-  let name = firstMatch(flat, /certify that\s+(?:mr\.?|ms\.?|miss)?\s*([A-Za-z .]{3,60}?)\s+(?:s\/o|d\/o|son of|daughter of|father)/i)
+  let name = firstMatch(flat, /certif(?:y|ied)\s+that\s+(?:mr\.?|ms\.?|miss)?\s*([A-Z][A-Za-z .]{2,60}?)\s*(?:\n|s\/o|d\/o|son|daughter|father)/i)
     || firstMatch(flat, /(?:student'?s?|candidate'?s?)?\s*name\s*[:.\-]\s*([A-Za-z .]{3,60})(?:\n|$|father|s\/o|d\/o)/i);
   if (name) name = titleCase(name.replace(/\s+/g, ' ').trim());
   const board = firstMatch(flat, /(board of intermediate (?:and|&) secondary education[ ,]*[A-Za-z ]{0,30}?)(?:\n|$|,|\s{2})/i)
     || firstMatch(flat, /(federal board of intermediate (?:and|&) secondary education)/i)
     || firstMatch(flat, /(aga khan university examination board)/i);
-  const higher = /higher\s+secondary|h\.?s\.?s\.?c\b|intermediate|part[-\s]?(ii|2)\b|f\.?sc|i\.?c\.?s\b/i.test(flat);
-  const secondary = /secondary\s+school\s+certificate|\bs\.?s\.?c\b|matric/i.test(flat);
+  // the board's own name ("Board of Intermediate & Secondary Education") says nothing about the exam level
+  const exam = flat.replace(/board\s+of\s+intermediate\s+(?:and|&)\s+secondary\s+education/gi, '');
+  const higher = /higher\s+secondary|h\.?s\.?s\.?c\b|intermediate|part[-\s]?(ii|2)\b|\bf\.?sc\b|\bi\.?c\.?s\b|\bi\.?\s?com\b/i.test(exam);
+  const secondary = /secondary\s+school\s+certificate|\bs\.?s\.?c\b|matric/i.test(exam);
   // Part-I / Part-II: read it from the examination title line, not from the table headers
   const titleLine = flat.split('\n').find((l) => /(examination|certificate)/i.test(l) && /part/i.test(l)) || '';
   const part = firstMatch(titleLine, /\b(part[-\s]?(?:ii|i|1|2))\b/i);
@@ -189,7 +242,7 @@ export function readDetails(text) {
   return {
     student_name: name || null,
     roll_number: firstMatch(flat, /roll\s*(?:no|number|#)\.?\s*[:.\-]?\s*([A-Z0-9-]{3,12})/i),
-    registration_number: firstMatch(flat, /reg(?:istration|d)?\.?\s*(?:no|number|#)\.?\s*[:.\-]?\s*([A-Z0-9/-]{3,24})/i),
+    registration_number: firstMatch(flat, /(?:reg(?:istration|d)?|enrol?l?ment)\.?\s*(?:no|number|#)\.?\s*[:.\-]?\s*([A-Z0-9/-]{3,24})/i),
     board: board ? board.replace(/\s+/g, ' ').trim() : null,
     exam_type: examType ? `${examType}${session ? ` · ${titleCase(session)}` : ''}` : null,
     year: yearM ? yearM[1] : null,
@@ -202,13 +255,15 @@ export function readDetails(text) {
 
 /** Grand total line: "Total 1100 945" / "Grand Total: 945 / 1100". */
 function readGrandTotal(line) {
-  const nums = line.words.map((w) => ({ ...w, value: markValue(w.text) })).filter((w) => w.value !== null && w.value >= 100);
+  const val = (t) => markValue(t) ?? (t.match(/^(\d{3,4})\s*[-–]\s*[A-F][+1]?\d?$/i) ? Number(t.match(/^(\d{3,4})/)[1]) : null);
+  const nums = line.words.map((w) => ({ ...w, value: val(w.text) })).filter((w) => w.value !== null && w.value >= 100);
   if (nums.length < 2) return null;
   const maxTok = nums.find((t) => GRAND_MAX.includes(t.value)) || nums.reduce((a, t) => (t.value > a.value ? t : a));
   const others = nums.filter((t) => t !== maxTok);
   // the obtained total is the right-most other number (Part I / Part II totals come before it)
   const ob = others[others.length - 1];
-  return { obtained: ob.value, total: maxTok.value, conf: Math.min(ob.conf ?? 0, maxTok.conf ?? 0) };
+  const grade = (ob.text.match(/[-–]\s*(A-?1|A\+|[A-F])\b/i) || [])[1] || null;
+  return { obtained: ob.value, total: maxTok.value, conf: Math.min(ob.conf ?? 0, maxTok.conf ?? 0), grade: grade && grade.toUpperCase() };
 }
 
 /**
@@ -235,10 +290,24 @@ export function parseDmcWords(words) {
       .filter((w) => w.x0 >= subject.endX - 1)
       .map((w) => ({ ...w, value: markValue(w.text) }))
       .filter((w) => w.value !== null && w.value <= 300);
+    // a subject word with no marks above the marks table is a heading ("Khyber Pakhtunkhwa, Pakistan")
+    if (!tokens.length && !subjects.some((s) => s.obtained !== null)) continue;
     const marks = readMarks(tokens, cols);
+    // the "In Words" column is a second, independent reading of the obtained total
+    const inWords = tokens.length ? marksInWords(line, tokens[tokens.length - 1].x1) : null;
+    if (inWords && marks.obtained !== null) {
+      if (inWords.value === marks.obtained) {
+        marks.note = `${marks.note ? `${marks.note} ` : ''}Matches the marks written in words.`;
+        marks.wordsOk = true;
+      } else if (inWords.value <= 300) {
+        marks.needsCheck = true; marks.checked = false;
+        marks.note = `The number (${marks.obtained}) and the marks in words (${inWords.value}) do not match — please check.`;
+      }
+    }
     const dashes = line.words.filter((w) => w.x0 >= subject.endX - 1 && /^[-–—]+$/.test(w.text)).length;
     const existing = subjects.find((s) => s.name === subject.name);
-    if (existing) { existing.needsCheck = true; existing.note = `${subject.name} appears more than once on the DMC — please check.`; continue; }
+    if (existing && existing.obtained === null && marks.obtained !== null) subjects.splice(subjects.indexOf(existing), 1);
+    else if (existing) { existing.needsCheck = true; existing.note = `${subject.name} appears more than once on the DMC — please check.`; continue; }
     const conf = marks.conf === null ? null : Math.min(marks.conf, subject.conf ?? 100);
     const confidence = confLevel(conf);
     subjects.push({
@@ -250,11 +319,13 @@ export function parseDmcWords(words) {
       needsCheck: marks.needsCheck || confidence === 'low' || confidence === 'unknown',
       note: marks.note,
       checked: Boolean(marks.checked),
+      wordsOk: Boolean(marks.wordsOk),
       cells: tokens.length + dashes,
     });
   }
   crossCheck(subjects, grand);
   const details = readDetails(text);
+  if (!details.grade && grand?.grade) details.grade = grand.grade;
   return {
     is_marks_certificate: subjects.length > 0 || grand !== null,
     level: details.level,
@@ -288,7 +359,20 @@ export function crossCheck(subjects, grand) {
       for (const s of subjects) if (!s.checked) flag(s, `The subjects do not add up to the DMC's total (${grand.obtained}) — please check this row.`);
     }
   }
-  for (const s of subjects) delete s.cells;
+  // Both printed grand totals (obtained and maximum) equal the sums of the rows: the table is consistent,
+  // so a row flagged only for a missing cell or an unconfirmed maximum is cleared (low OCR confidence is not).
+  if (grand && grand.obtained !== null && grand.total !== null && subjects.length >= 3
+    && subjects.every((s) => s.obtained !== null && s.total !== null && s.obtained <= s.total)
+    && subjects.reduce((a, s) => a + s.obtained, 0) === grand.obtained
+    && subjects.reduce((a, s) => a + s.total, 0) === grand.total) {
+    for (const s of subjects) {
+      if (s.needsCheck && s.confidence !== 'low' && !/do not match/.test(s.note)) {
+        s.needsCheck = false;
+        s.note = `Matches the DMC's totals (${grand.obtained} / ${grand.total}).`;
+      }
+    }
+  }
+  for (const s of subjects) { delete s.cells; delete s.wordsOk; }
 }
 
 /** How good a parsed result is — used to pick the best of several cleaned-up versions of a photo. */

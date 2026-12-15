@@ -45,15 +45,20 @@ v4: `src/components/{DmcScanner,art}.jsx`, `src/lib/{marks,dmcParse,imageProc,sc
 Premium layer in `styles.css` (navy/royal blue/purple/teal gradients, glass bars, navy sidebar, card lift, page and scroll-reveal animations, reduced-motion respected). New `src/components/art.jsx` (inline SVG illustrations, field covers, university monograms — no unverified logos, CountUp, BarChart). Rewritten landing page and student/parent dashboards; career and university cards restyled.
 
 ### Tests
-- `npm test`: 36/36 (13 new in `tests/dmc.test.js`).
+- `npm test`: 40/40 (17 new in `tests/dmc.test.js`).
 - OCR benchmark (`tests/ocr-benchmark.js`, 13 synthetic watermarked DMCs from `scripts/make-dmc-fixtures.py`): **0 silent errors** — every wrong read is flagged; clear, rotated, tilted, glare, SSC, dark images read fully; very blurry rejected.
 - Browser: scanner flow (preview → scan → review → fix 110/100 → confirm → apply → save) and all signed-in pages run against `tests/mock-app.html` (in-browser fake Supabase, dev only, never deployed); mobile 375px no overflow.
 
+### First real DMC (BISE Peshawar SSC 2021, multi-part 9th/10th layout) — 2026-12-15
+First run: 1 of 8 subjects, level read as Inter, 18 s (nothing wrong was marked OK). Root causes: parser assumed one max column (took 75, a part, as the total); "Pakistan" in the board heading read as a subject; "Intermediate" in the board's name and "ics" in "Physics" read as HSSC; grand total "1090-A1" not parsed; variant scoring then preferred an almost empty read.
+Fixes: multi-part rule (obtained parts after the total column must add up to the obtained total), "In Words" column used as an independent check, heading lines ignored, board name ignored for level, grade-suffixed grand total, whole-table check (both printed grand totals must equal the row sums), "Certified that" name and enrollment no.
+After: 8/8 subjects correct, Matric detected, 1090/1100 = 99.09%, 6 s. The photo is kept locally in `tests/fixtures/private/` (git-ignored, personal data). Synthetic benchmark: still 0 silent errors, 4 images improved.
+
 ### Remaining
-- Test with real DMC photos from different boards (only synthetic fixtures so far).
+- Test with more real DMC photos from other boards (one real Peshawar SSC tested so far).
 - No true 4-corner perspective correction (deskew + crop only).
 - Urdu text not read. PDFs need the paid AI reader.
 - Real signed-in test with the owner's test accounts.
 
 ## Build status
-`npm run build` ✔ · `npm test` ✔ (36/36) · no lint script configured · Android debug APK built by GitHub Actions.
+`npm run build` ✔ · `npm test` ✔ (40/40) · no lint script configured · Android debug APK built by GitHub Actions.

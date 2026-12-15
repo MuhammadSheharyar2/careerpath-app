@@ -155,3 +155,56 @@ describe('image clean-up', () => {
     expect(assessQuality({ blur: 900, mean: 200, contrast: 60, glare: 0, width: 1200, height: 900 }).warnings).toEqual([]);
   });
 });
+
+// ---- Multi-part SSC layout (9th/10th theory + practical, marks in words), as on KP board DMCs ----
+describe('multi-part SSC layout', () => {
+  const xs = [300, 340, 380, 420, 460, 520, 580, 640, 700, 780];
+  const row = (y, name, nums, words) => [
+    W(name, 40, y),
+    ...nums.map((n, i) => (n === null ? null : W(String(n), xs[i], y))).filter(Boolean),
+    ...words.split(' ').map((w, i) => W(w, 860 + i * 90, y)),
+  ];
+  const doc = () => [
+    ...line(10, [['BOARD', 100], ['OF', 160], ['INTERMEDIATE', 200], ['&', 330], ['SECONDARY', 350], ['EDUCATION', 460]]),
+    ...line(40, [['KHYBER', 100], ['PAKHTUNKHWA,', 170], ['PAKISTAN', 300]]),
+    ...line(70, [['SECONDARY', 100], ['SCHOOL', 200], ['CERTIFICATE', 270], ['EXAMINATION', 390]]),
+    ...line(100, [['Certified', 40], ['that', 130], ['SARA', 200], ['AHMED', 260]]),
+    ...line(125, [['Son/Daughter', 40], ['of', 170], ['AHMED', 200], ['ALI', 260]]),
+    ...row(200, 'ENGLISH', [75, 75, null, null, 150, 70, null, 72, null, 142], 'One Hundred Forty-Two'),
+    ...row(230, 'MATHS', [75, 75, null, null, 150, 74, null, 74, null, 148], 'One Hundred Forty-Eight'),
+    ...row(260, 'PHYSICS', [65, 65, 10, 10, 150, 60, 10, 61, 9, 140], 'One Hundred Forty'),
+    // a max-marks cell was lost (65), the obtained parts still add up
+    ...row(290, 'BIOLOGY', [65, null, 10, 10, 150, 63, 10, 63, 10, 146], 'One Hundred Forty-Six'),
+    ...line(320, [['Total', 300], ['600', 460], ['576-A1', 780], ['Five', 860], ['Hundred', 950], ['Seventy-Six', 1040]]),
+  ];
+
+  it('reads the subject total and obtained total, not a part', () => {
+    const r = parseDmcWords(doc());
+    expect(r.subjects.map((s) => `${s.name} ${s.obtained}/${s.total}`)).toEqual([
+      'English 142/150', 'Mathematics 148/150', 'Physics 140/150', 'Biology 146/150',
+    ]);
+  });
+  it('ignores a subject word in the heading and reads SSC, name, grand total and grade', () => {
+    const r = parseDmcWords(doc());
+    expect(r.subjects.filter((s) => s.name === 'Pakistan Studies')).toHaveLength(0);
+    expect(r.level).toBe('matric');
+    expect(r.details.student_name).toBe('Sara Ahmed');
+    expect([r.total_obtained, r.total_max]).toEqual([576, 600]);
+    expect(r.details.grade).toBe('A1');
+  });
+  it('clears a row only because both printed grand totals match the rows', () => {
+    const r = parseDmcWords(doc());
+    expect(r.subjects.every((s) => !s.needsCheck)).toBe(true);
+    // break the grand maximum: Biology's unconfirmed total must stay flagged
+    const broken = doc().map((w) => (w.text === '600' ? { ...w, text: '650' } : w));
+    const b = parseDmcWords(broken).subjects.find((s) => s.name === 'Biology');
+    expect(b.needsCheck).toBe(true);
+  });
+  it('flags a row when the number and the marks in words disagree', () => {
+    const bad = doc().map((w) => (w.text === 'Forty-Eight' ? { ...w, text: 'Forty-Three' } : w));
+    const m = parseDmcWords(bad).subjects.find((s) => s.name === 'Mathematics');
+    expect(m.needsCheck).toBe(true);
+    expect(m.note).toMatch(/do not match/);
+    expect(m.obtained).toBe(148); // never replaced by the words value
+  });
+});

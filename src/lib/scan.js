@@ -220,6 +220,7 @@ export async function readDmcOnDevice(file, onProgress) {
     clearTimeout(timer);
     worker.terminate().catch(() => {});
   }
+  if (import.meta.env.DEV) window.__dmcDebug = attempts; // dev only: inspect every variant's parse
   const best = attempts.reduce((a, b) => (b.score > a.score ? b : a), attempts[0]);
   onProgress?.(100, 'Done');
   return {
