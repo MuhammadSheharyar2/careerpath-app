@@ -205,3 +205,32 @@ export function UniMonogram({ name, short, size = 48 }) {
     </span>
   );
 }
+
+/**
+ * Campus photo for a university card. Only a photo stored for that exact university (image_url) is shown;
+ * if there is none or it fails to load, a clean monogram placeholder is shown instead — never another university's photo.
+ */
+export function CampusPhoto({ u, height = 150, credit = true, className = '' }) {
+  const [ok, setOk] = useState(Boolean(u?.image_url));
+  useEffect(() => { setOk(Boolean(u?.image_url)); }, [u?.image_url]);
+  // Wikimedia thumbnails come in fixed widths: use the 500 px one on cards
+  const small = u?.image_url?.includes('/960px-') ? u.image_url.replace('/960px-', '/500px-') : null;
+  return (
+    <div className={`campus ${className}`} style={{ height }}>
+      {ok ? (
+        <img
+          src={height < 200 && small ? small : u.image_url}
+          srcSet={small ? `${small} 500w, ${u.image_url} 960w` : undefined}
+          sizes={height < 200 ? '(max-width: 600px) 100vw, 420px' : '(max-width: 900px) 100vw, 900px'}
+          alt={`${u.name} campus`} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setOk(false)}
+        />
+      ) : (
+        <div className="campus-ph" aria-label={`${u?.name || 'University'} — no photo available`}>
+          <span className="campus-ph-icon"><Icon name="account_balance" size={30} /></span>
+          <span>Campus photo not available</span>
+        </div>
+      )}
+      {ok && credit && u.image_credit && <span className="campus-credit">{u.image_credit}</span>}
+    </div>
+  );
+}

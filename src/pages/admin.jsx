@@ -100,7 +100,7 @@ export function AdminUsers() {
 }
 
 // ---------------------------------------------------------------- universities
-const EMPTY_UNI = { short_name: '', name: '', city: '', sector: '', fee_per_year: '', min_merit: '', programs: '', requirements: '', aliases: '', hostel: true, website: '', data_status: 'sample', last_verified: '' };
+const EMPTY_UNI = { short_name: '', name: '', city: '', sector: '', fee_per_year: '', min_merit: '', programs: '', requirements: '', aliases: '', hostel: true, website: '', data_status: 'sample', last_verified: '', image_url: '', image_credit: '', image_source: '' };
 
 function UniversityForm({ initial, programs, onDone, onCancel }) {
   const [f, setF] = useState(initial
@@ -116,11 +116,17 @@ function UniversityForm({ initial, programs, onDone, onCancel }) {
     if (f.min_merit !== '' && (Number(f.min_merit) < 0 || Number(f.min_merit) > 100)) { setErr('Merit must be between 0 and 100.'); return; }
     if (f.fee_per_year !== '' && Number(f.fee_per_year) < 0) { setErr('Fee cannot be negative.'); return; }
     if (f.website && !/^https:\/\//.test(f.website)) { setErr('Website must start with https://'); return; }
+    if (f.image_url && !/^https:\/\//.test(f.image_url)) { setErr('Campus photo URL must start with https://'); return; }
+    if (f.image_url && !f.image_credit) { setErr('Add the photo credit (author and licence) for the campus photo.'); return; }
     if (f.data_status === 'verified' && !f.last_verified) { setErr('Enter the date you checked the official website.'); return; }
     setBusy(true); setErr('');
     try {
+      // photo columns come from database update 9; only send them when a photo is set, so saving works before the update too
+      const { image_url: imageUrl, image_credit: imageCredit, image_source: imageSource, ...rest } = f;
+      const hasPhotoColumns = Boolean(initial && 'image_url' in initial); // true once update 9 is installed
+      const photo = imageUrl || hasPhotoColumns ? { image_url: imageUrl || null, image_credit: imageCredit || null, image_source: imageSource || null } : {};
       await saveUniversity({
-        ...f,
+        ...rest, ...photo,
         sector: f.sector || null,
         fee_per_year: f.fee_per_year === '' ? null : Number(f.fee_per_year),
         min_merit: f.min_merit === '' ? null : Number(f.min_merit),
@@ -129,7 +135,7 @@ function UniversityForm({ initial, programs, onDone, onCancel }) {
       });
       clearCatalogCache();
       onDone();
-    } catch (ex) { setErr(ex.message.includes('aliases') ? 'Run database update 4 (supabase/migration-004-v3.sql) first.' : ex.message); } finally { setBusy(false); }
+    } catch (ex) { setErr(ex.message.includes('aliases') ? 'Run database update 4 (supabase/migration-004-v3.sql) first.' : /image_(url|credit|source)/.test(ex.message) ? 'Campus photos need database update 9 (supabase/migration-009-university-photos.sql) first.' : ex.message); } finally { setBusy(false); }
   };
 
   return (
@@ -147,6 +153,11 @@ function UniversityForm({ initial, programs, onDone, onCancel }) {
         <Field label="Minimum merit (%)"><input inputMode="decimal" value={f.min_merit} onChange={set('min_merit')} /></Field>
         <Field label="Website"><input type="url" value={f.website || ''} onChange={set('website')} placeholder="https://" /></Field>
       </div>
+      <div className="grid-2">
+        <Field label="Campus photo URL" hint="A photo of this university's own campus (official site or a freely licensed source)."><input type="url" value={f.image_url || ''} onChange={set('image_url')} placeholder="https://" /></Field>
+        <Field label="Photo credit" hint="Author and licence, e.g. Name, CC BY-SA 4.0, via Wikimedia Commons"><input value={f.image_credit || ''} onChange={set('image_credit')} /></Field>
+      </div>
+      <Field label="Photo source page"><input type="url" value={f.image_source || ''} onChange={set('image_source')} placeholder="https://" /></Field>
       <Field label="Programs" hint={`Comma separated, using career degree names: ${programs.join(', ')}`}><input value={f.programs} onChange={set('programs')} /></Field>
       <Field label="Admission requirements" hint="One per line"><textarea value={f.requirements} onChange={set('requirements')} /></Field>
       <div className="grid-3" style={{ gap: 12 }}>

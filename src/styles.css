@@ -1078,3 +1078,17 @@ a { color: var(--violet-a); }
 @media print { body.print-cv .cv-paper .cvp-missing { display: none; } }
 .card-error { border-color: rgba(248, 113, 113, .55) !important; }
 .card .field-error { display: flex; align-items: center; gap: 6px; }
+
+/* ---------------------------------------------------------------- university campus photos */
+.campus { position: relative; width: 100%; overflow: hidden; border-radius: 14px; background: linear-gradient(135deg, #1D1A26, #251C36); flex: none; }
+.campus img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .5s ease; }
+.campus-ph { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 12px;
+  background: radial-gradient(240px 140px at 80% 0%, rgba(168, 85, 247, .25), transparent 70%), linear-gradient(135deg, #1D1A26, #251C36); }
+.campus-credit { position: absolute; right: 8px; bottom: 6px; max-width: 80%; font-size: 10px; line-height: 1.3; color: rgba(255, 255, 255, .85); background: rgba(9, 9, 13, .55); padding: 2px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uni-card { overflow: hidden; }
+.uni-card .uni-card-photo { margin: -18px -18px 2px; width: calc(100% + 36px); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.uni-card:hover .campus img { transform: scale(1.05); }
+.uni-hero-photo { border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+@media (max-width: 600px) { .uni-hero-photo { height: 180px !important; } }
+@media (prefers-reduced-motion: reduce) { .campus img { transition: none; } .uni-card:hover .campus img { transform: none; } }
+.campus-ph-icon { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; color: #D8B4FE; background: rgba(168, 85, 247, .14); border: 1px solid rgba(168, 85, 247, .3); }

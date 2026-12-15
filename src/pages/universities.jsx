@@ -10,7 +10,7 @@ import {
 import { matchesUniversity, searchRank } from '../lib/search';
 import { isNative } from '../lib/supabase';
 import { Screen, Button, Chip, Icon, Badge, InfoBox, ErrorState, EmptyState, Skeleton, Field, Tabs, ProgressRing, useUI } from '../components/ui';
-import { UniMonogram } from '../components/art';
+import { UniMonogram, CampusPhoto } from '../components/art';
 
 async function loadUniData(studentId, role) {
   const [unis, careers, bundle, saved] = await Promise.all([
@@ -39,7 +39,8 @@ function EligPill({ e }) {
 export function UniversityCard({ u, percent, onClick, programs, score }) {
   const e = eligibility(u, percent);
   return (
-    <button type="button" className="card card-link" onClick={onClick}>
+    <button type="button" className="card card-link uni-card" onClick={onClick}>
+      <CampusPhoto u={u} height={140} className="uni-card-photo" />
       <div className="row row-top">
         <UniMonogram name={u.name} short={u.short_name} size={48} />
         <div className="grow stack-sm" style={{ gap: 2 }}>
@@ -217,6 +218,10 @@ export function UniversityDetails() {
         {canSave && <Button variant={isSaved ? 'secondary' : 'primary'} onClick={toggle} loading={busy}><Icon name={isSaved ? 'bookmark' : 'bookmark_border'} size={16} />{isSaved ? 'Saved' : 'Save'}</Button>}
         <Button variant="secondary" onClick={() => openLink(u.website)} disabled={!u.website}><Icon name="open_in_new" size={16} />Official website</Button>
       </>}>
+      <CampusPhoto u={u} height={240} className="uni-hero-photo" credit={false} />
+      {u.image_url && u.image_credit && (
+        <p className="small muted" style={{ marginTop: -4 }}>Photo: {u.image_credit}{u.image_source && <> · <a href={u.image_source} target="_blank" rel="noopener noreferrer">source &amp; licence</a></>}</p>
+      )}
       <div className="row-wrap"><SampleBadge u={u} />{u.sector && <span className="pill pill-info">{u.sector}</span>}<span className="pill pill-neutral"><Icon name="location_on" size={12} />{u.city}</span></div>
       <div className="grid-4">
         <div className="card flat stat"><span className="stat-label">Fee per year</span><span className="stat-value" style={{ fontSize: 20 }}>{formatPKR(u.fee_per_year)}</span></div>
@@ -227,7 +232,7 @@ export function UniversityDetails() {
       {e && <InfoBox tone={e.key === 'ok' ? 'success' : e.key === 'close' ? 'warn' : 'error'}>Eligibility estimate: <b>{e.label}</b> — your {data.percent}% vs listed merit {u.min_merit}%. This is not an admission decision.</InfoBox>}
       {u.data_status !== 'verified' && <InfoBox tone="warn">Fee and merit for {u.short_name} are <b>sample values</b> for demonstration. Check the official website for current figures.</InfoBox>}
       <div className="grid-2">
-        <div className="card"><h3>Admission requirements</h3><ul className="muted">{u.requirements.map((r) => <li key={r}>{r}</li>)}</ul></div>
+        <div className="card"><h3>Admission requirements</h3><ul className="muted">{(u.requirements || []).map((r) => <li key={r}>{r}</li>)}</ul></div>
         <div className="card"><h3>Degree programs</h3><div className="row-wrap">{u.programs.map((p) => <Chip key={p} static>{p}</Chip>)}</div></div>
       </div>
       {score && (
