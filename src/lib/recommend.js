@@ -163,12 +163,16 @@ export function admissionText(c) {
  * A career whose required subjects the student did not study (e.g. MBBS without Biology)
  * gets no academic or admission points and its score is cut to 40%.
  */
-export function computeRecommendations({ academic, assessment, parent, careers, cv, universities }) {
+export function computeRecommendations({ academic, assessment, parent, careers, cv, universities, questions }) {
   const cvSignals = cv?.field_signals || {};
   const overall = overallPercent(academic);
   const all = assessment?.answers || {};
-  const fieldAnswers = QUESTIONS.filter((q) => !q.spec).map((q) => all[q.id]).filter(Boolean);
-  const specAnswers = QUESTIONS.filter((q) => q.spec).map((q) => all[q.id]).filter(Boolean);
+  // Answers are tagged with a field (tech / engineering / medical / business) or a career slug,
+  // so the scoring works with the built-in questions and with questions edited by the admin.
+  const answerValues = Object.entries(all).filter(([k]) => k !== 'tiebreak').map(([, v]) => v).filter(Boolean);
+  const fieldAnswers = answerValues.filter((v) => v in FIELDS);
+  const specAnswers = answerValues.filter((v) => !(v in FIELDS));
+  const optionLabel = Object.fromEntries((questions || QUESTIONS).flatMap((q) => q.options.map(([tag, label]) => [`${q.id}:${tag}`, label])));
   const subjects = currentSubjects(academic).filter((s) => num(s.total) > 0 && num(s.obtained) !== null);
   const knowStream = subjects.length >= 3;
   const parentFields = parent?.preferred_fields || [];
@@ -213,7 +217,29 @@ export function computeRecommendations({ academic, assessment, parent, careers, 
       const exact = streamOk ? raw : raw * 0.4;
       const match = Math.min(100, Math.round(exact));
 
-      const item = { ...c, match, exact, level: streamOk ? levelFor(match) : "Not open to you", academicScore, interest, hits, specHits, parentLikes, admission, admissionScore, streamOk, requiredText: req.text };
+      // Transparent breakdown: weight × factor score = points
+      const factors = [
+        { key: 'interest', label: 'Interest (assessment)', weight: 35, score: interest },
+        { key: 'spec', label: 'Specialisation answers', weight: 10, score: specScore },
+        { key: 'academic', label: 'Key-subject marks', weight: 20, score: academicScore },
+        { key: 'admission', label: 'Admission chance', weight: 25, score: admissionScore },
+        { key: 'parent', label: 'Parent preference', weight: 10, score: parentScore },
+      ];
+      const matchedAnswers = Object.entries(all)
+        .filter(([k, v]) => k !== 'tiebreak' && (v === c.field || v === c.slug))
+        .map(([k, v]) => optionLabel[`${k}:${v}`]).filter(Boolean);
+      const keyMarks = c.key_subjects.map((name) => {
+        const s = keySubjects.find((k) => k.name === name);
+        return { name, pct: s ? Math.round((num(s.obtained) / num(s.total)) * 100) : null };
+      });
+      const improve = [];
+      if (!streamOk) improve.push(`This degree needs ${req.text}, which is not in your subjects.`);
+      keyMarks.filter((k) => k.pct !== null && k.pct < 70).forEach((k) => improve.push(`Raise your ${k.name} marks (now ${k.pct}%); it is a key subject for ${c.name}.`));
+      if (streamOk && admission.status === 'close') improve.push(`You need about ${Math.ceil(admission.minNeeded - overall)}% more aggregate (or a strong entry test) to reach the lowest merit of ${admission.minNeeded}%.`);
+      if (streamOk && admission.status === 'no') improve.push(`The lowest merit for ${c.program} in our list is ${admission.minNeeded}% (you have ${overall}%). Consider related degrees or improving through the entry test.`);
+      if (fieldAnswers.length && hits <= fieldAnswers.length / 4) improve.push(`Few of your answers showed interest in ${FIELDS[c.field]}; explore it (videos, a short course) before deciding.`);
+
+      const item = { ...c, match, exact, level: streamOk ? levelFor(match) : "Not open to you", academicScore, interest, hits, specHits, parentLikes, admission, admissionScore, streamOk, requiredText: req.text, factors, cvBonus, bonus, matchedAnswers, keyMarks, improve, fieldAnswerCount: fieldAnswers.length };
       const reasons = [];
       const adm = admissionText(item);
       if (adm) reasons.push(adm);
@@ -228,14 +254,8 @@ export function computeRecommendations({ academic, assessment, parent, careers, 
       if (cvScore >= 5) reasons.push('Your CV shows skills and activities related to this field.');
       return { ...item, reasons };
     })
-    .sort((a, b) => b.exact - a.exact || b.admissionScore - a.admissionScore || b.academicScore - a.academicScore)
-    // Ranked list: keep at least 4 points between neighbours so no two careers look tied
-    .reduce((list, r) => {
-      const prev = list.length ? list[list.length - 1].match : Infinity;
-      const match = Math.max(1, Math.min(r.match, prev - 4));
-      list.push({ ...r, match, level: r.streamOk ? levelFor(match) : r.level });
-      return list;
-    }, []);
+    // Ranked by the real score (no artificial spacing between careers)
+    .sort((a, b) => b.exact - a.exact || b.admissionScore - a.admissionScore || b.academicScore - a.academicScore);
 }
 
 /**
@@ -284,3 +304,71 @@ export function eligibility(uni, studentPercent) {
 }
 
 export const formatPKR = (n) => (n === null || n === undefined ? '—' : `PKR ${Number(n).toLocaleString('en-PK')}`);
+
+// ---------------------------------------------------------------------------
+// University recommendations (0-100), documented in METHODOLOGY.md:
+//   35 program fit   – offers the top career's degree (35) or another top-3 career's degree (20)
+//   30 eligibility   – marks ≥ minimum merit (30), within 5% (15), unknown (15), below (0)
+//   20 affordability – yearly fee ≤ family budget (20), up to 20% over (8), above (0), unknown (10)
+//   10 location      – in the preferred city (10), no preference (5), other city (0)
+//    5 hostel        – needed & available (5), needed & missing (0), not needed / unknown (5 / 2.5)
+// ---------------------------------------------------------------------------
+const BUDGET_UPPER = { 'Under PKR 10,000': 10000, 'PKR 10,000 – 20,000': 20000, 'PKR 20,000 – 40,000': 40000, 'PKR 40,000 – 80,000': 80000 };
+
+/** Yearly fee limit from the parent questionnaire (max yearly fee, else monthly budget × 12). */
+export function yearlyBudget(parent) {
+  if (!parent) return null;
+  if (parent.max_fee) return Number(parent.max_fee);
+  const m = BUDGET_UPPER[parent.monthly_budget];
+  return m ? m * 12 : null;
+}
+
+export function scoreUniversity(u, { topProgram, otherPrograms = [], percent, parent }) {
+  const reasons = [];
+  const offersTop = topProgram && u.programs.includes(topProgram);
+  const offersOther = otherPrograms.find((p) => u.programs.includes(p));
+  const program = offersTop ? 35 : offersOther ? 20 : 0;
+  if (offersTop) reasons.push(`Offers ${topProgram}, your top recommended degree`);
+  else if (offersOther) reasons.push(`Offers ${offersOther} (one of your recommended careers)`);
+
+  const e = eligibility(u, percent);
+  const elig = !e ? 15 : { ok: 30, close: 15, low: 0 }[e.key];
+  if (e) reasons.push(e.key === 'ok' ? `Your ${percent}% meets the listed merit (${u.min_merit}%)` : e.key === 'close' ? `Your ${percent}% is within 5% of the listed merit (${u.min_merit}%)` : `Listed merit ${u.min_merit}% is above your ${percent}%`);
+
+  const budget = yearlyBudget(parent);
+  let afford = 10;
+  if (budget && u.fee_per_year) {
+    afford = u.fee_per_year <= budget ? 20 : u.fee_per_year <= budget * 1.2 ? 8 : 0;
+    reasons.push(u.fee_per_year <= budget ? 'Fee is within the family budget' : 'Fee is above the family budget');
+  }
+
+  const city = parent?.preferred_city;
+  const loc = !city || city === 'Any city' ? 5 : u.city === city ? 10 : 0;
+  if (city && u.city === city) reasons.push(`In ${city}, the preferred city`);
+
+  const hostel = parent?.hostel_needed === true ? (u.hostel ? 5 : 0) : parent?.hostel_needed === false ? 5 : 2.5;
+  if (parent?.hostel_needed && u.hostel) reasons.push('Hostel available');
+  if (parent?.hostel_needed && !u.hostel) reasons.push('No hostel, but your family needs one');
+
+  const total = Math.round(program + elig + afford + loc + hostel);
+  return { score: total, parts: { program, elig, afford, loc, hostel }, reasons, eligibility: e };
+}
+
+// ---------------------------------------------------------------------------
+// Skill gap: the career's roadmap skills + the student's own progress.
+// Readiness counts only what the student marked: completed = 1, in progress = 0.5.
+// Skills typed in the CV are shown as "listed in your CV" but never counted as completed.
+// ---------------------------------------------------------------------------
+export function skillGap(career, cvSkills = [], progress = []) {
+  const roadmap = career.roadmap?.length ? career.roadmap : (career.skills || []).map((skill) => ({ skill, topics: [], resources: [] }));
+  const mine = (cvSkills || []).map((s) => s.toLowerCase());
+  const rows = roadmap.map((r) => {
+    const p = progress.find((x) => x.career_slug === career.slug && x.skill === r.skill);
+    const listed = mine.some((m) => m.includes(r.skill.toLowerCase()) || r.skill.toLowerCase().includes(m));
+    return { ...r, status: p?.status || 'not_started', listed };
+  });
+  const done = rows.reduce((s, r) => s + (r.status === 'completed' ? 1 : r.status === 'in_progress' ? 0.5 : 0), 0);
+  return { rows, readiness: rows.length ? Math.round((done / rows.length) * 100) : 0 };
+}
+
+export const STATUS_LABEL = { not_started: 'Not started', in_progress: 'In progress', completed: 'Completed' };

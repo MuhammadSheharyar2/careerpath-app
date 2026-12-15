@@ -7,7 +7,7 @@ import { scanDocument } from '../lib/scan';
 import { FIELD_KEYWORDS } from '../lib/scanParse';
 import { FIELDS, computeRecommendations, bestField } from '../lib/recommend';
 import { QUESTION_BANK, MOCK_INFO, MOCK_MINUTES, shuffled } from '../lib/mockTests';
-import { Screen, Button, Field, Chip, Icon, Badge, InfoBox, Progress, ErrorState, EmptyState, Skeleton } from '../components/ui';
+import { Screen, Button, Field, Chip, Icon, Badge, InfoBox, Progress, ErrorState, EmptyState, Skeleton, useUI } from '../components/ui';
 
 // ---------- shared: the "Scan with AI" card ----------
 function ScanCard({ title, text, button, accept = 'image/*,application/pdf', onFile, state }) {
@@ -151,6 +151,7 @@ const TEST_SUGGESTIONS = ['MDCAT', 'ECAT', 'NTS NAT', 'ETEA', 'NUST NET', 'SAT',
 
 export function TestResults() {
   const { profile, studentId } = useAuth();
+  const { confirm } = useUI();
   const navigate = useNavigate();
   const readOnly = profile.role !== 'student';
   const [rows, setRows] = useState([blankTest()]);
@@ -189,7 +190,7 @@ export function TestResults() {
     } catch (e) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
   };
   const remove = async (t) => {
-    if (!window.confirm(`Delete ${t.test_name}?`)) return;
+    if (!(await confirm({ title: `Delete ${t.test_name}?`, text: 'This test result will be removed permanently.', confirmLabel: 'Delete', danger: true }))) return;
     try { await deleteTest(t.id); reload(); } catch (e) { setMsg({ ok: false, text: e.message }); }
   };
 
@@ -250,13 +251,13 @@ export function MockHome() {
     return { best, attempts };
   }, [studentId]);
 
-  if (!studentId) return <Screen title="Free Mock Tests" nav><EmptyState icon="link" title="No child linked" action="Go to Home" onAction={() => navigate('/home')} /></Screen>;
-  if (error) return <Screen title="Free Mock Tests" nav><ErrorState text={error} onRetry={reload} /></Screen>;
-  if (loading) return <Screen title="Free Mock Tests" nav><Skeleton cards={3} /></Screen>;
+  if (!studentId) return <Screen title="Free mock tests"><EmptyState icon="link" title="No child linked" action="Go to Home" onAction={() => navigate('/home')} /></Screen>;
+  if (error) return <Screen title="Free mock tests"><ErrorState text={error} onRetry={reload} /></Screen>;
+  if (loading) return <Screen title="Free mock tests"><Skeleton cards={3} /></Screen>;
 
   const order = Object.keys(MOCK_INFO).sort((a, b) => (b === data.best?.field) - (a === data.best?.field));
   return (
-    <Screen title="Free Mock Tests" nav>
+    <Screen title="Free mock tests">
       <p className="muted">Free practice tests for each field: {QUESTION_BANK.tech.length} questions, {MOCK_MINUTES} minutes. Questions come in a new order every time.</p>
       {order.map((f) => {
         const last = data.attempts.find((a) => a.field === f);
@@ -292,6 +293,7 @@ const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 
 export function MockRun() {
   const { field } = useParams();
   const { studentId } = useAuth();
+  const { confirm } = useUI();
   const navigate = useNavigate();
   const [round, setRound] = useState(0);
   const questions = useMemo(() => (QUESTION_BANK[field] ? shuffled(QUESTION_BANK[field]) : []), [field, round]);
@@ -400,7 +402,7 @@ export function MockRun() {
         <Button variant="secondary" onClick={() => setIdx(idx - 1)} disabled={idx === 0}>Previous</Button>
         {idx < questions.length - 1
           ? <Button onClick={() => setIdx(idx + 1)}>Next</Button>
-          : <Button onClick={() => { if (answered === questions.length || window.confirm(`You answered ${answered} of ${questions.length}. Submit anyway?`)) submit(); }}>Submit</Button>}
+          : <Button onClick={async () => { if (answered === questions.length || await confirm({ title: 'Submit the test?', text: `You answered ${answered} of ${questions.length} questions. Unanswered questions count as wrong.`, confirmLabel: 'Submit' })) submit(); }}>Submit</Button>}
       </div>
     </Screen>
   );

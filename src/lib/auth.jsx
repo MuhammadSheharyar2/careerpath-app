@@ -18,6 +18,7 @@ export function AuthProvider({ children }) {
   const [kids, setKids] = useState([]);
   const [activeChildId, setActiveChildId] = useState(readChild);
   const [loading, setLoading] = useState(true);
+  const [recovering, setRecovering] = useState(false); // opened a password-reset link
 
   const loadProfile = useCallback(async (s) => {
     if (!s) { setProfile(null); setKids([]); setProfileFor(null); return; }
@@ -48,6 +49,7 @@ export function AuthProvider({ children }) {
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       if (['SIGNED_IN', 'SIGNED_OUT', 'USER_UPDATED'].includes(event)) setTimeout(() => loadProfile(s), 0);
     });
 
@@ -104,6 +106,8 @@ export function AuthProvider({ children }) {
     profileReady: !session || profileFor === session.user.id,
     profileError,
     loading,
+    recovering,
+    endRecovery: () => setRecovering(false),
     kids,
     activeChild,
     setActiveChild,

@@ -1,6 +1,7 @@
 // All database reads / writes in one place.
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabase';
+import { QUESTIONS } from './recommend';
 
 const run = async (query) => {
   const { data, error } = await query;
@@ -20,7 +21,7 @@ export async function getUniversities(force = false) {
   if (force || !unisCache) unisCache = await run(supabase.from('universities').select('*').order('short_name'));
   return unisCache;
 }
-export const clearCatalogCache = () => { careersCache = null; unisCache = null; };
+export const clearCatalogCache = () => { careersCache = null; unisCache = null; questionsCache = null; };
 
 // ---------- student data ----------
 export const getAcademic = (id) => run(supabase.from('academic_records').select('*').eq('student_id', id).maybeSingle());
@@ -52,13 +53,51 @@ export const getMockAttempts = (id) =>
 export const saveMockAttempt = (id, attempt) => run(supabase.from('mock_attempts').insert({ ...attempt, student_id: id }));
 
 export async function getStudentBundle(id) {
-  const [academic, assessment, parent, careers, cv, universities] = await Promise.all([
+  const [academic, assessment, parent, careers, cv, universities, questions] = await Promise.all([
     getAcademic(id), getAssessment(id), getParentResponse(id), getCareers(),
     getCv(id).catch(() => null), // CV is optional
     getUniversities(),
+    getQuestions(),
   ]);
-  return { academic, assessment, parent, careers, cv, universities };
+  return { academic, assessment, parent, careers, cv, universities, questions };
 }
+
+// ---------- assessment questions (from the database, built-in list as fallback) ----------
+let questionsCache = null;
+export async function getQuestions(force = false) {
+  if (questionsCache && !force) return questionsCache;
+  try {
+    const rows = await run(supabase.from('assessment_questions').select('*').order('position'));
+    questionsCache = rows?.length
+      ? rows.filter((r) => r.active).map((r) => ({ id: r.id, text: r.text, options: r.options, category: r.category, spec: r.category === 'specialisation' }))
+      : QUESTIONS;
+  } catch {
+    questionsCache = QUESTIONS; // table not installed yet (migration-004) -> built-in questions
+  }
+  return questionsCache;
+}
+export const adminListQuestions = () => run(supabase.from('assessment_questions').select('*').order('position'));
+export const adminSaveQuestion = (q) => {
+  questionsCache = null;
+  return run(supabase.from('assessment_questions').upsert({ ...q, updated_at: new Date().toISOString() }));
+};
+export const adminDeleteQuestion = (id) => { questionsCache = null; return run(supabase.from('assessment_questions').delete().eq('id', id)); };
+
+// ---------- skill progress ----------
+export const getSkillProgress = (id) => run(supabase.from('skill_progress').select('*').eq('student_id', id)).catch(() => []);
+export const setSkillStatus = (id, careerSlug, skill, status) =>
+  run(supabase.from('skill_progress').upsert({ student_id: id, career_slug: careerSlug, skill, status, updated_at: new Date().toISOString() }));
+
+// ---------- saved recommendation snapshot (shown on dashboards) ----------
+export const saveRecSnapshot = (id, recs, bestFieldKey) =>
+  supabase.from('career_recommendations').upsert({
+    student_id: id,
+    results: recs.slice(0, 5).map((r) => ({ slug: r.slug, name: r.name, match: r.match, level: r.level })),
+    best_field: bestFieldKey || null,
+    computed_at: new Date().toISOString(),
+  }).then(() => null, () => null); // best effort: never block the page
+
+export const regenerateLinkCode = () => run(supabase.rpc('regenerate_link_code'));
 
 // ---------- saved universities ----------
 export async function getSavedIds(id) {
@@ -90,7 +129,8 @@ const count = async (table, filter) => {
   return n || 0;
 };
 export async function adminStats() {
-  const [students, parents, admins, universities, careers, assessments, academic, links] = await Promise.all([
+  const safe = (p) => p.catch(() => 0); // tables from migration-004 may not exist yet
+  const [students, parents, admins, universities, careers, assessments, academic, links, parentForms, skills, recs] = await Promise.all([
     count('profiles', (q) => q.eq('role', 'student')),
     count('profiles', (q) => q.eq('role', 'parent')),
     count('profiles', (q) => q.eq('role', 'admin')),
@@ -99,8 +139,11 @@ export async function adminStats() {
     count('assessments', (q) => q.eq('completed', true)),
     count('academic_records'),
     count('parent_links'),
+    count('parent_responses'),
+    safe(count('skill_progress', (q) => q.eq('status', 'completed'))),
+    safe(count('career_recommendations')),
   ]);
-  return { students, parents, admins, universities, careers, assessments, academic, links };
+  return { students, parents, admins, universities, careers, assessments, academic, links, parentForms, skills, recs };
 }
 export const saveUniversity = (u) => {
   const { id, created_at, ...values } = u;
@@ -109,6 +152,11 @@ export const saveUniversity = (u) => {
     : run(supabase.from('universities').insert(values));
 };
 export const deleteUniversity = (id) => run(supabase.from('universities').delete().eq('id', id));
+export const saveCareer = (c, isNew) => {
+  careersCache = null;
+  return isNew ? run(supabase.from('careers').insert(c)) : run(supabase.from('careers').update(c).eq('slug', c.slug));
+};
+export const deleteCareer = (slug) => { careersCache = null; return run(supabase.from('careers').delete().eq('slug', slug)); };
 
 // ---------- small hook: load something, with loading / error / retry ----------
 export function useLoad(loader, deps) {

@@ -1,18 +1,17 @@
 // Home, Academic Record, Assessment, Parent Questionnaire, Confirmation (Figma 04–07, 16, 18)
 import { Fragment, useEffect, useState } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
-import { readDmc } from '../lib/scan';
 import {
   getAcademic, saveAcademic, getAssessment, saveAssessment, getParentResponse, saveParentResponse,
-  getStudentBundle, linkChild, useLoad,
+  getStudentBundle, getQuestions, linkChild, useLoad,
 } from '../lib/data';
 import {
-  QUESTIONS, FIELDS, DEFAULT_SUBJECTS, CITIES, BUDGETS, percent,
+  QUESTIONS, FIELDS, DEFAULT_SUBJECTS, CITIES, BUDGETS, percent, formatPKR,
   isAcademicComplete, isAssessmentComplete, isParentComplete,
 } from '../lib/recommend';
 import {
-  Screen, Button, Field, Chip, Icon, Badge, InfoBox, ListRow, Progress, ErrorState, EmptyState, Skeleton,
+  Screen, Button, Field, Chip, Icon, Badge, InfoBox, Progress, ErrorState, EmptyState, Skeleton, useUI,
 } from '../components/ui';
 
 // ---------- parent: link a child with their code ----------
@@ -37,88 +36,12 @@ export function LinkChildCard({ onLinked }) {
   };
   return (
     <form className="card tint" onSubmit={submit}>
-      <h2>Link your child</h2>
-      <p className="muted">Ask your child to open <b>Profile</b> in their CareerPath app and tell you their 6-letter code.</p>
-      <Field label="Child's code"><input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="e.g. 7F3A9C" maxLength={6} required /></Field>
-      {msg && <InfoBox icon={msg.ok ? 'check_circle' : 'error'} tone={msg.ok ? 'info' : 'error'}>{msg.text}</InfoBox>}
-      <Button type="submit" disabled={busy || code.length < 6}>{busy ? 'Linking…' : 'Link Child'}</Button>
+      <div className="row"><Badge icon="link" size={40} tone="white" /><h2>Link your child</h2></div>
+      <p className="muted">Ask your child to open <b>Profile</b> in their CareerPath app and share their private link code with you.</p>
+      <Field label="Child's link code" hint="6 or 8 letters/numbers. After 5 wrong tries, linking is paused for an hour."><input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ''))} placeholder="e.g. 7F3A9C2B" maxLength={8} autoCapitalize="characters" autoComplete="off" required /></Field>
+      {msg && <InfoBox tone={msg.ok ? 'success' : 'error'}>{msg.text}</InfoBox>}
+      <Button type="submit" disabled={code.length < 6} loading={busy}>{busy ? 'Linking…' : 'Link child'}</Button>
     </form>
-  );
-}
-
-function ChildSwitcher() {
-  const { kids, activeChild, setActiveChild } = useAuth();
-  if (kids.length < 2) return null;
-  return (
-    <div className="row-wrap">
-      {kids.map((k) => <Chip key={k.id} selected={k.id === activeChild?.id} onClick={() => setActiveChild(k.id)}>{k.full_name}</Chip>)}
-    </div>
-  );
-}
-
-// ---------- 04 Home ----------
-export function Home() {
-  const { profile, studentId, activeChild } = useAuth();
-  const navigate = useNavigate();
-  const isParent = profile.role === 'parent';
-  const { loading, error, data, reload } = useLoad(
-    () => (studentId ? Promise.all([getAcademic(studentId), getAssessment(studentId), getParentResponse(studentId)]) : Promise.resolve(null)),
-    [studentId],
-  );
-
-  if (profile.role === 'admin') return <Navigate to="/admin" replace />;
-
-  const first = profile.full_name?.split(' ')[0] || 'there';
-  const [academic, assessment, parent] = data || [];
-  const steps = [
-    { label: 'Academic Record', icon: 'school', to: '/academic', done: isAcademicComplete(academic) },
-    { label: 'Student Assessment', icon: 'assignment', to: '/assessment', done: isAssessmentComplete(assessment) },
-    { label: 'Parent Questionnaire', icon: 'people', to: '/parent-questionnaire', done: isParentComplete(parent) },
-  ];
-  const doneCount = steps.filter((s) => s.done).length;
-
-  return (
-    <Screen main nav>
-      <h1>Hi, {first}</h1>
-      {isParent && !studentId ? (
-        <>
-          <p className="muted">Link your child's account to follow their career guidance and fill the parent questionnaire.</p>
-          <LinkChildCard />
-        </>
-      ) : (
-        <>
-          <p className="muted">
-            {isParent
-              ? `You are viewing ${activeChild?.full_name}'s progress. You can fill the parent questionnaire for them.`
-              : 'Complete the steps below to get your career recommendations.'}
-          </p>
-          <ChildSwitcher />
-          {error ? (
-            <ErrorState text={error} onRetry={reload} />
-          ) : loading ? (
-            <Skeleton cards={2} />
-          ) : (
-            <>
-              <div className="card tint">
-                <div className="row between"><h3>Your progress</h3><span className="match">{doneCount} of 3 steps done</span></div>
-                <Progress value={(doneCount / 3) * 100} />
-              </div>
-              <h2>{isParent ? `${activeChild?.full_name?.split(' ')[0]}'s steps` : 'Your steps'}</h2>
-              {steps.map((s) => (
-                <ListRow key={s.label} icon={s.icon} label={s.label} status={s.done ? 'Done' : isParent && s.to !== '/parent-questionnaire' ? 'Student' : 'To do'} done={s.done} onClick={() => navigate(s.to)} />
-              ))}
-              <h2>Optional</h2>
-              <ListRow icon="assignment" label="CV & Skills" onClick={() => navigate('/cv')} />
-              <ListRow icon="check_circle" label="Old Test Results" onClick={() => navigate('/tests')} />
-              <h2>Results & practice</h2>
-              <ListRow icon="work" label="Career Recommendations" onClick={() => navigate('/careers')} />
-              <ListRow icon="account_balance" label="University Suggestions" onClick={() => navigate('/universities')} />
-              <ListRow icon="help" label="Free Mock Tests" onClick={() => navigate('/mock')} />
-            </>
-          )}
-        </>
-      )}
-    </Screen>
   );
 }
 
@@ -252,9 +175,9 @@ export function AcademicRecord() {
     if (r.inter_obtained !== null && r.inter_obtained !== undefined) setTab('inter');
   }, [loading, error, data]);
 
-  if (!studentId) return <Screen title="Academic Record"><EmptyState icon="link" title="No child linked" text="Link your child's account from Home first." action="Go to Home" onAction={() => navigate('/home')} /></Screen>;
-  if (error) return <Screen title="Academic Record"><ErrorState text={error} onRetry={reload} /></Screen>;
-  if (loading || !form) return <Screen title="Academic Record"><Skeleton cards={2} /></Screen>;
+  if (!studentId) return <Screen title="Academic records"><EmptyState icon="link" title="No child linked" text="Link your child's account from Home first." action="Go to Home" onAction={() => navigate('/home')} /></Screen>;
+  if (error) return <Screen title="Academic records"><ErrorState text={error} onRetry={reload} /></Screen>;
+  if (loading || !form) return <Screen title="Academic records"><Skeleton cards={2} /></Screen>;
 
   const digits = (v) => String(v).replace(/[^0-9]/g, '');
   const cur = form[tab];
@@ -302,6 +225,7 @@ export function AcademicRecord() {
     if (!file) return;
     setScan({ busy: true, progress: 0, text: 'Reading your DMC…' });
     try {
+      const { readDmc } = await import('../lib/scan'); // OCR engine loads only when needed
       const r = await readDmc(file, (p, label) => setScan({ busy: true, progress: p, text: label || `Reading… ${p}%` }));
       if (!r.is_marks_certificate || (!r.subjects.length && r.total_obtained === null)) {
         setScan({
@@ -393,7 +317,7 @@ export function AcademicRecord() {
   // Figma screen 16 – Error State: invalid marks
   if (invalid) {
     return (
-      <Screen title="Academic Record">
+      <Screen title="Academic records">
         <ErrorState
           title="Invalid input!"
           text={`Obtained marks cannot be more than total marks (${invalid.join(', ')}). Please enter valid marks (e.g. 800 / 1100).`}
@@ -406,7 +330,7 @@ export function AcademicRecord() {
   }
 
   return (
-    <Screen title="Academic Record">
+    <Screen title="Academic records" subtitle={readOnly ? 'Your child’s marks (read-only).' : 'Enter your marks subject by subject. Percentages are calculated automatically.'} narrow>
       {readOnly && <InfoBox icon="people">Only the student can edit these marks. You are viewing them.</InfoBox>}
 
       {!readOnly && (
@@ -526,73 +450,127 @@ export function AcademicRecord() {
   );
 }
 
-// ---------- 06 Student Assessment ----------
+// ---------- 06 Career Assessment (questions → review → confirm → save) ----------
+const CATEGORY = { interest: 'Interests', subject: 'Subject preference', ambition: 'Career ambitions', problem_solving: 'Problem solving', environment: 'Working environment', skills: 'Strengths', personality: 'Personality', specialisation: 'Specialisation' };
+
 export function Assessment() {
   const { profile, studentId } = useAuth();
   const navigate = useNavigate();
+  const { confirm, toast } = useUI();
   const [answers, setAnswers] = useState(null);
   const [index, setIndex] = useState(0);
+  const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const { loading, error, data, reload } = useLoad(() => (studentId ? getAssessment(studentId) : Promise.resolve(null)), [studentId]);
+  const { loading, error, data, reload } = useLoad(
+    () => (studentId ? Promise.all([getAssessment(studentId), getQuestions()]) : Promise.resolve([null, QUESTIONS])),
+    [studentId],
+  );
+  const [saved, questions] = data || [null, QUESTIONS];
 
   useEffect(() => {
     if (loading || error) return;
-    const a = data?.answers || {};
+    const a = saved?.answers || {};
     setAnswers(a);
-    const firstOpen = QUESTIONS.findIndex((q) => !a[q.id]);
+    const firstOpen = questions.findIndex((q) => !a[q.id]);
     setIndex(firstOpen === -1 ? 0 : firstOpen);
+    setReview(Boolean(saved?.completed));
   }, [loading, error, data]);
 
   if (profile.role !== 'student') {
     return (
-      <Screen title="Student Assessment">
-        <EmptyState icon="assignment" title={data?.completed ? 'Assessment completed' : 'Waiting for your child'}
-          text={data?.completed ? 'Your child has finished the career assessment.' : 'Only the student can take the assessment. It will show as done on Home once they finish.'}
-          action="Go to Home" onAction={() => navigate('/home')} />
+      <Screen title="Career assessment">
+        <EmptyState icon="assignment" title={saved?.completed ? 'Assessment completed' : 'Waiting for your child'}
+          text={saved?.completed ? 'Your child has finished the career assessment.' : 'Only the student can take the assessment. It will show as done on the dashboard once they finish.'}
+          action="Go to dashboard" onAction={() => navigate('/home')} />
       </Screen>
     );
   }
-  if (error) return <Screen title="Student Assessment"><ErrorState text={error} onRetry={reload} /></Screen>;
-  if (loading || !answers) return <Screen title="Student Assessment"><Skeleton cards={1} /></Screen>;
+  if (error) return <Screen title="Career assessment"><ErrorState text={error} onRetry={reload} /></Screen>;
+  if (loading || !answers) return <Screen title="Career assessment"><Skeleton cards={1} /></Screen>;
 
-  const q = QUESTIONS[index];
-  const answered = QUESTIONS.filter((x) => answers[x.id]).length;
-  const last = index === QUESTIONS.length - 1;
+  const q = questions[index];
+  const answered = questions.filter((x) => answers[x.id]).length;
+  const allDone = answered === questions.length;
+  const last = index === questions.length - 1;
 
-  const next = async () => {
-    setSaveError(''); setBusy(true);
-    try {
-      const complete = QUESTIONS.every((x) => answers[x.id]);
-      await saveAssessment(studentId, answers, last && complete);
-      if (last && complete) navigate('/done');
-      else if (last) setIndex(QUESTIONS.findIndex((x) => !answers[x.id]));
-      else setIndex(index + 1);
-    } catch (e) { setSaveError(e.message); } finally { setBusy(false); }
+  // Save quietly as the student goes, so nothing is lost if the app closes
+  const persist = async (next, completed = false) => {
+    setSaveError('');
+    try { await saveAssessment(studentId, next, completed); return true; } catch (e) { setSaveError(e.message); return false; }
+  };
+  const choose = (tag) => setAnswers({ ...answers, [q.id]: tag });
+  const goNext = async () => {
+    setBusy(true);
+    await persist(answers, false);
+    setBusy(false);
+    if (last) setReview(true); else setIndex(index + 1);
+  };
+  const submit = async () => {
+    if (!allDone) { setIndex(questions.findIndex((x) => !answers[x.id])); setReview(false); return; }
+    const ok = await confirm({ title: 'Submit your assessment?', text: 'Your answers will be used to calculate career recommendations. You can retake the assessment later.', confirmLabel: 'Submit', icon: 'check_circle' });
+    if (!ok) return;
+    setBusy(true);
+    const saved2 = await persist(answers, true);
+    setBusy(false);
+    if (saved2) { toast('Assessment submitted.'); navigate('/done'); }
   };
 
+  if (review) {
+    return (
+      <Screen title="Review your answers" subtitle={allDone ? 'Check your answers, change any you like, then submit.' : `${questions.length - answered} question(s) still unanswered.`} narrow>
+        <Progress value={(answered / questions.length) * 100} />
+        <div className="stack">
+          {questions.map((x, i) => {
+            const opt = x.options.find(([t]) => t === answers[x.id]);
+            return (
+              <button key={x.id} type="button" className="list-row" onClick={() => { setIndex(i); setReview(false); }}>
+                <span className="step-num" style={{ width: 28, height: 28 }}>{i + 1}</span>
+                <span className="grow stack-sm" style={{ gap: 2 }}>
+                  <span className="small muted">{x.text}</span>
+                  <b style={{ color: opt ? 'var(--ink)' : 'var(--red)' }}>{opt ? opt[1] : 'Not answered'}</b>
+                </span>
+                <Icon name="edit" size={16} color="var(--subtle)" />
+              </button>
+            );
+          })}
+        </div>
+        {saveError && <InfoBox tone="error">{saveError}</InfoBox>}
+        <div className="two-col">
+          <Button variant="secondary" onClick={() => { setIndex(0); setReview(false); }}>Back to questions</Button>
+          <Button onClick={submit} loading={busy}>{allDone ? (saved?.completed ? 'Save changes' : 'Submit assessment') : 'Answer remaining'}</Button>
+        </div>
+      </Screen>
+    );
+  }
+
   return (
-    <Screen title="Student Assessment">
-      <div className="row between"><h3>Question {index + 1} of {QUESTIONS.length}</h3><span className="muted small">{QUESTIONS.length - answered} remaining</span></div>
-      <Progress value={(answered / QUESTIONS.length) * 100} />
-      <div className="card">
-        <h2>{q.text}</h2>
-        <p className="muted">Choose one answer. There are no right or wrong answers.</p>
-        {q.options.map(([tag, label]) => {
-          const sel = answers[q.id] === tag;
-          return (
-            <button type="button" key={tag} className={`option${sel ? ' selected' : ''}`} onClick={() => setAnswers({ ...answers, [q.id]: tag })}>
-              {sel ? <Icon name="check_circle" size={20} /> : <span className="radio" />}
-              {label}
-            </button>
-          );
-        })}
+    <Screen title="Career assessment" subtitle="There are no right or wrong answers — choose what fits you best." narrow
+      actions={answered > 0 && <Button variant="secondary" size="small" onClick={() => setReview(true)}><Icon name="checklist" size={16} />Review answers</Button>}>
+      <div className="stack-sm">
+        <div className="row between"><b>Question {index + 1} of {questions.length}</b><span className="small muted">{answered} answered</span></div>
+        <Progress value={(answered / questions.length) * 100} />
       </div>
-      {saveError && <InfoBox icon="error" tone="error">{saveError}</InfoBox>}
-      <div className="spacer" />
+      <div className="card pad-lg">
+        <span className="label-caps">{CATEGORY[q.category] || (q.spec ? 'Specialisation' : 'Interests')}</span>
+        <h2 style={{ fontSize: 21 }}>{q.text}</h2>
+        <div className="stack" style={{ gap: 10, marginTop: 6 }} role="radiogroup" aria-label={q.text}>
+          {q.options.map(([tag, label], i) => {
+            const sel = answers[q.id] === tag;
+            return (
+              <button type="button" role="radio" aria-checked={sel} key={tag} className={`option${sel ? ' selected' : ''}`} onClick={() => choose(tag)}>
+                <span className="option-key">{String.fromCharCode(65 + i)}</span>
+                <span className="grow">{label}</span>
+                {sel && <Icon name="check_circle" size={20} />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {saveError && <InfoBox tone="error">{saveError}</InfoBox>}
       <div className="two-col">
-        <Button variant="secondary" onClick={() => setIndex(index - 1)} disabled={index === 0}>Previous</Button>
-        <Button onClick={next} disabled={!answers[q.id] || busy}>{last ? 'Submit' : 'Next'}</Button>
+        <Button variant="secondary" onClick={() => setIndex(index - 1)} disabled={index === 0}><Icon name="arrow_back" size={16} />Previous</Button>
+        <Button onClick={goNext} disabled={!answers[q.id]} loading={busy}>{last ? 'Review answers' : 'Next'}{!last && <Icon name="chevron_right" size={16} />}</Button>
       </div>
     </Screen>
   );
@@ -620,9 +598,9 @@ export function ParentQuestionnaire() {
     });
   }, [loading, error, data]);
 
-  if (!studentId) return <Screen title="Parent Questionnaire"><EmptyState icon="link" title="No child linked" text="Link your child's account from Home first." action="Go to Home" onAction={() => navigate('/home')} /></Screen>;
-  if (error) return <Screen title="Parent Questionnaire"><ErrorState text={error} onRetry={reload} /></Screen>;
-  if (loading || !form) return <Screen title="Parent Questionnaire"><Skeleton cards={2} /></Screen>;
+  if (!studentId) return <Screen title="Parent questionnaire"><EmptyState icon="link" title="No child linked" text="Link your child's account from Home first." action="Go to Home" onAction={() => navigate('/home')} /></Screen>;
+  if (error) return <Screen title="Parent questionnaire"><ErrorState text={error} onRetry={reload} /></Screen>;
+  if (loading || !form) return <Screen title="Parent questionnaire"><Skeleton cards={2} /></Screen>;
 
   const toggleField = (f) => setForm((s) => ({
     ...s, preferred_fields: s.preferred_fields.includes(f) ? s.preferred_fields.filter((x) => x !== f) : [...s.preferred_fields, f],
@@ -632,6 +610,7 @@ export function ParentQuestionnaire() {
   const submit = async (e) => {
     e.preventDefault();
     if (!form.preferred_fields.length) { setSaveError('Please choose at least one field in question 1.'); return; }
+    if (form.max_fee && Number(form.max_fee) < 1000) { setSaveError('Question 5: enter the full yearly amount in PKR.'); return; }
     setSaveError(''); setBusy(true);
     try {
       await saveParentResponse(studentId, profile.id, { ...form, max_fee: toNum(form.max_fee) });
@@ -639,40 +618,44 @@ export function ParentQuestionnaire() {
     } catch (err) { setSaveError(err.message); } finally { setBusy(false); }
   };
 
+  const Q = ({ n, title, help, children }) => (
+    <div className="card">
+      <div className="row row-top"><span className="step-num">{n}</span><div className="grow stack-sm"><h3>{title}</h3>{help && <p className="small muted">{help}</p>}</div></div>
+      {children}
+    </div>
+  );
+
   return (
-    <Screen title="Parent Questionnaire">
-      <form className="stack" onSubmit={submit}>
-        <InfoBox icon="people">Parents guide, the student decides. Your answers are one input to the recommendations.</InfoBox>
-        {profile.role === 'student' && <p className="muted small">Ask your parent to fill this with you, or let them link their own account using your code from Profile.</p>}
-        <div className="stack-sm">
-          <span className="field-label">1. Which fields do you think suit {child}?</span>
-          <div className="row-wrap">{Object.entries(FIELDS).map(([k, v]) => <Chip key={k} selected={form.preferred_fields.includes(k)} onClick={() => toggleField(k)}>{v}</Chip>)}</div>
-        </div>
-        <Field label="2. Monthly education budget" trailing={<Icon name="chevron_right" color="#5F6B7A" style={{ transform: 'rotate(90deg)' }} />}>
-          <select value={form.monthly_budget} onChange={(e) => setForm({ ...form, monthly_budget: e.target.value })}>
+    <Screen title="Parent questionnaire" subtitle={profile.role === 'parent' ? `Six simple questions about ${child}. Parents guide, the student decides.` : 'Fill this with your parent, or ask them to link their own account using your code from Profile.'} narrow>
+      <form className="stack" onSubmit={submit} noValidate>
+        <Q n={1} title={`Which fields do you think suit ${child}?`} help="Choose one or more. This counts for 10% of each career's match score.">
+          <div className="row-wrap">{Object.entries(FIELDS).map(([k, v]) => <Chip key={k} selected={form.preferred_fields.includes(k)} onClick={() => toggleField(k)}>{form.preferred_fields.includes(k) && <Icon name="check" size={14} />}{v}</Chip>)}</div>
+        </Q>
+        <Q n={2} title="Monthly education budget" help="Used to suggest universities your family can afford.">
+          <Field><select value={form.monthly_budget} onChange={(e) => setForm({ ...form, monthly_budget: e.target.value })}>
             <option value="">Select a budget</option>{BUDGETS.map((b) => <option key={b}>{b}</option>)}
-          </select>
-        </Field>
-        <Field label="3. Preferred university city" trailing={<Icon name="chevron_right" color="#5F6B7A" style={{ transform: 'rotate(90deg)' }} />}>
-          <select value={form.preferred_city} onChange={(e) => setForm({ ...form, preferred_city: e.target.value })}>
+          </select></Field>
+        </Q>
+        <Q n={3} title="Preferred university city">
+          <Field><select value={form.preferred_city} onChange={(e) => setForm({ ...form, preferred_city: e.target.value })}>
             <option value="">Select a city</option>{CITIES.map((c) => <option key={c}>{c}</option>)}
-          </select>
-        </Field>
-        <div className="stack-sm">
-          <span className="field-label">4. Will {child} need a hostel?</span>
+          </select></Field>
+        </Q>
+        <Q n={4} title={`Will ${child} need a hostel?`}>
           <div className="row-wrap">
             <Chip selected={form.hostel_needed === true} onClick={() => setForm({ ...form, hostel_needed: true })}>Yes</Chip>
             <Chip selected={form.hostel_needed === false} onClick={() => setForm({ ...form, hostel_needed: false })}>No</Chip>
           </div>
-        </div>
-        <Field label="5. Maximum yearly fee you can afford (PKR)">
-          <input inputMode="numeric" value={form.max_fee} onChange={(e) => setForm({ ...form, max_fee: e.target.value.replace(/[^0-9]/g, '') })} placeholder="e.g. 300000" />
-        </Field>
-        <Field label="6. Anything else? (optional)">
-          <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="e.g. We prefer a university close to home." />
-        </Field>
-        {saveError && <InfoBox icon="error" tone="error">{saveError}</InfoBox>}
-        <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Submit Answers'}</Button>
+        </Q>
+        <Q n={5} title="Maximum yearly fee you can afford (PKR)" help="Optional. If given, it is used instead of the monthly budget.">
+          <Field error={form.max_fee && Number(form.max_fee) < 1000 ? 'Enter the full yearly amount, e.g. 300000.' : ''}><input inputMode="numeric" value={form.max_fee} onChange={(e) => setForm({ ...form, max_fee: e.target.value.replace(/[^0-9]/g, '').slice(0, 8) })} placeholder="e.g. 300000" /></Field>
+          {form.max_fee && <p className="small muted">= {formatPKR(Number(form.max_fee))} per year</p>}
+        </Q>
+        <Q n={6} title="Anything else? (optional)">
+          <Field><textarea value={form.notes} maxLength={500} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="e.g. We prefer a university close to home." /></Field>
+        </Q>
+        {saveError && <InfoBox tone="error">{saveError}</InfoBox>}
+        <Button type="submit" size="lg" loading={busy}>{busy ? 'Saving…' : 'Submit answers'}</Button>
       </form>
     </Screen>
   );
@@ -689,8 +672,7 @@ export function Done() {
     : [];
   const allDone = items.length && items.every(([, ok]) => ok);
   return (
-    <Screen title="All set" back={false}>
-      <div className="spacer" />
+    <Screen title="" back={false} narrow center>
       <div className="state" style={{ margin: 0 }}>
         <Badge icon="check_circle" size={112} />
         <h1>{allDone ? 'All set!' : 'Saved!'}</h1>
@@ -698,12 +680,11 @@ export function Done() {
       </div>
       <div className="card tint">
         {items.map(([t, ok]) => (
-          <div className="row" key={t}><Icon name={ok ? 'check_circle' : 'error'} size={20} color={ok ? '#1565C0' : '#5F6B7A'} /><span className="muted" style={{ color: ok ? '#0D2B5E' : undefined }}>{t}</span></div>
+          <div className="row" key={t}><Icon name={ok ? 'check_circle' : 'clock'} size={20} color={ok ? 'var(--green)' : 'var(--subtle)'} /><span className="muted" style={{ color: ok ? '#0D2B5E' : undefined }}>{t}</span></div>
         ))}
       </div>
-      <div className="spacer" />
-      <Button onClick={() => navigate('/careers')}>View Recommendations</Button>
-      <Button variant="secondary" onClick={() => navigate('/home')}>Go to Dashboard</Button>
+      <Button size="lg" onClick={() => navigate('/careers')}>View recommendations</Button>
+      <Button variant="secondary" onClick={() => navigate('/home')}>Go to dashboard</Button>
     </Screen>
   );
 }
