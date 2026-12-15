@@ -374,6 +374,17 @@ export function parseDmcWords(words) {
     });
   }
   crossCheck(subjects, grand);
+  // a subject name we do not recognise always needs the student's check, even when the table adds up
+  for (const x of subjects) if (x.unknown) x.needsCheck = true;
+  // Noise from the photo's edges: when the recognised subjects already add up exactly to the printed total,
+  // an unrecognised row with no readable total cannot be part of the table, so it is dropped (nothing is guessed).
+  if (grand && subjects.some((x) => x.unknown)) {
+    const known = subjects.filter((x) => !x.unknown);
+    const sum = known.reduce((a, x) => a + (Number.isFinite(x.obtained) ? x.obtained : NaN), 0);
+    if (known.length >= 4 && sum === grand.obtained) {
+      for (let i = subjects.length - 1; i >= 0; i -= 1) if (subjects[i].unknown && !Number.isFinite(subjects[i].total)) subjects.splice(i, 1);
+    }
+  }
   const details = readDetails(text);
   if (!details.grade && grand?.grade) details.grade = grand.grade;
   return {

@@ -1,6 +1,6 @@
 # Campus photo credits
 
-All photos are from Wikimedia Commons under free licences, resized to 960 px (KMC: 330 px). Author, licence and source page
+All photos are from Wikimedia Commons under free licences, resized to 960 px. Author, licence and source page
 for each university are also stored in the database (`universities.image_credit`, `image_source`) and shown in the app.
 
 | File | Author | Licence | Source |
@@ -25,3 +25,10 @@ for each university are also stored in the database (`universities.image_credit`
 | uet-lahore.jpg | Aahmed7 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Mainblock2.jpg |
 | giki.jpg | Pakieditor | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:GIKI_FCSE_building.jpg |
 | kmc.jpg | ExoField | CC BY 4.0 | https://commons.wikimedia.org/wiki/File:Khyber_Medical_College.jpg |
+| ayub-mc.jpg | Syed Muhammad Junaid | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Front_Lawn_of_Ayub_Medical_College_Abbottabad..jpg |
+| pmc.jpg | Malikniaz | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Peshawar_Medical_College_Admin_Block.JPG |
+| fast-peshawar.jpg | Zackizuki | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:FAST_Peshawar_campus.jpg |
+| iba-sukkur.jpg | Alihamza3 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Green_Campus_Sukkur_IBA_University.jpg |
+| aimc.jpg | Dr.faizanali | CC0 | https://commons.wikimedia.org/wiki/File:Auditorium_AIMC_by_Faizan.jpg |
+| uop.jpg | Askhokhar66 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:University_of_Peshawar.jpg |
+| aku.jpg | Kashif Mardani | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Aga_Khan_University_.jpg |

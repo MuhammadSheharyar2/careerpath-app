@@ -123,3 +123,20 @@ English, Urdu`);
     expect(r.uncertain).toContain('skills');
   });
 });
+
+describe('DMC: noise rows from the photo edge', () => {
+  const rows = (extra) => [
+    ['Subject', 'Max Marks', 'Marks Obtained'],
+    ['English', '200', '139'], ['Urdu', '200', '144'], ['Physics', '200', '169'], ['Chemistry', '200', '156'],
+    extra, ['Total', '800', '608'],
+  ];
+  it('drops an unrecognised row without a total when the subjects already add up to the printed total', () => {
+    const r = parseDmcWords(rowsToWords(rows(['Prin Dxq Nnr', '7', '0'])));
+    expect(r.subjects.map((s) => s.name)).toEqual(['English', 'Urdu', 'Physics', 'Chemistry']);
+  });
+  it('keeps (and flags) an unrecognised row with marks when the total does not add up without it', () => {
+    const r = parseDmcWords(rowsToWords([...rows(['Health Education', '50', '45']).slice(0, -1), ['Total', '850', '653']]));
+    const h = r.subjects.find((s) => s.name === 'Health Education');
+    expect(h).toBeTruthy(); expect(h.needsCheck).toBe(true);
+  });
+});

@@ -179,10 +179,12 @@ async function ocrWords(worker, canvas, psm) {
 }
 
 // A result is "strong" when the subjects add up to the printed total, or every row read cleanly
-const strong = (r) => r.subjects.length >= 4 && (
-  (r.total_obtained !== null && r.subjects.reduce((a, s) => a + (s.obtained ?? 0), 0) === r.total_obtained)
-  || r.subjects.every((s) => !s.needsCheck)
-);
+// When the DMC prints a total, the subjects must add up to it: rows that read cleanly but leave a subject out are not enough.
+const strong = (r) => {
+  if (r.subjects.length < 4) return false;
+  if (r.total_obtained !== null) return r.subjects.reduce((a, s) => a + (s.obtained ?? 0), 0) === r.total_obtained;
+  return r.subjects.every((s) => !s.needsCheck);
+};
 
 /**
  * Reads a DMC photo on the device. Tries the cleaned-up versions in turn, stops early on a strong result,
@@ -200,18 +202,26 @@ export async function readDmcOnDevice(file, onProgress) {
   });
   const attempts = [];
   const run = async () => {
-    const plan = [...prep.variants];
+    // Each clean-up is read with a page layout mode: 11 = sparse text (best for clear tables),
+    // 6 = one uniform block (much better on blurry and low-resolution photos — tested on the fixtures).
+    const [enhanced, bw, original] = prep.variants;
+    const plan = [
+      { ...enhanced, psm: '11' },
+      { ...enhanced, key: 'enhanced-block', label: 'Greyscale, contrast and sharpening (read as one block)', psm: '6' },
+      { ...bw, psm: '6' },
+      { ...original, psm: '11' },
+    ];
     for (let i = 0; i < plan.length; i += 1) {
       const v = plan[i];
       const lo = 15 + Math.round((i / plan.length) * 80); const hi = 15 + Math.round(((i + 1) / plan.length) * 80);
       span.current = (p) => onProgress?.(lo + Math.round(p * (hi - lo)), `Reading the marks (${v.label.toLowerCase()})… ${Math.round(p * 100)}%`);
-      const words = await ocrWords(worker, v.canvas, v.key === 'bw' ? '6' : '11');
+      const words = await ocrWords(worker, v.canvas, v.psm || '11');
       const parsed = parseDmcWords(words);
       attempts.push({ key: v.key, label: v.label, score: resultScore(parsed), parsed, avgConf: words.length ? Math.round(words.reduce((a, w) => a + (w.conf || 0), 0) / words.length) : 0 });
       if (strong(parsed)) break;
       // nothing readable at all on the first two tries: the page may be upside down
-      if (i === 1 && attempts.every((a) => a.parsed.subjects.length === 0) && !plan.some((p) => p.key === 'flipped')) {
-        plan.push({ key: 'flipped', label: 'Turned upside down', canvas: rotate(prep.variants[0].canvas, 180) });
+      if (i === 2 && attempts.every((a) => a.parsed.subjects.length === 0) && !plan.some((p) => p.key === 'flipped')) {
+        plan.push({ key: 'flipped', label: 'Turned upside down', canvas: rotate(prep.variants[0].canvas, 180), psm: '11' });
       }
     }
   };
